@@ -92,7 +92,7 @@ const AdminDashboard: React.FC = () => {
                 <div className="skeleton" style={{ height: 32, width: 80, borderRadius: 6 }} />
               ) : (
                 <p style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-display)', lineHeight: 1 }}>
-                  {stat.value.toLocaleString()}
+                  {typeof stat.value === 'number' ? stat.value.toLocaleString() : (stat.value ?? '0')}
                 </p>
               )}
               <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>{stat.label}</p>
@@ -117,20 +117,20 @@ const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
               ))
-            ) : (data?.recent_students || []).length === 0 ? (
+            ) : (data?.recent_students || data?.recent_users || []).length === 0 ? (
               <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No recent students</p>
             ) : (
-              (data?.recent_students || []).map((student: any) => (
+              (data?.recent_students || data?.recent_users || []).map((student: any) => (
                 <div key={student.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
                   <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--grad-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, color: 'white', fontWeight: 700 }}>
                     {student.name?.[0] || 'S'}
                   </div>
                   <div>
-                    <p style={{ color: 'var(--text)', fontSize: 14, fontWeight: 500 }}>{student.name}</p>
+                    <p style={{ color: 'var(--text)', fontSize: 14, fontWeight: 500 }}>{student.name || 'Student'}</p>
                     <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>{student.email}</p>
                   </div>
                   <span style={{ marginLeft: 'auto', color: 'var(--text-faint)', fontSize: 11 }}>
-                    {new Date(student.created_at).toLocaleDateString('en-IN')}
+                    {student.created_at ? new Date(student.created_at).toLocaleDateString('en-IN') : ''}
                   </span>
                 </div>
               ))
@@ -154,11 +154,11 @@ const AdminDashboard: React.FC = () => {
                       {cls.status === 'live' ? '● LIVE' : 'Upcoming'}
                     </span>
                     <span style={{ color: 'var(--text-faint)', fontSize: 11 }}>
-                      {new Date(cls.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                      {cls.scheduled_at ? new Date(cls.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}
                     </span>
                   </div>
                   <p style={{ color: 'var(--text)', fontSize: 13, fontWeight: 600 }}>{cls.title}</p>
-                  <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>{cls.batches?.title}</p>
+                  <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>{cls.batches?.title || cls.subject}</p>
                 </div>
               ))
             )}

@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { Spinner } from './components/ui';
 import StudentSidebar from './components/layout/StudentSidebar';
+import ErrorBoundary from './components/common/ErrorBoundary';
 
 // Lazy Pages
 const LandingPage = React.lazy(() => import('./pages/public/LandingPage'));
@@ -237,27 +238,29 @@ const AppRoutes: React.FC = () => {
 };
 
 const App: React.FC = () => (
-  <ThemeProvider>
-    <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-        <Toaster
-          position="bottom-right"
-          toastOptions={{
-            style: {
-              background: 'var(--card)',
-              color: 'var(--text)',
-              border: '1px solid var(--border)',
-              borderRadius: '10px',
-              fontSize: '14px',
-            },
-            success: { iconTheme: { primary: '#10B981', secondary: 'white' } },
-            error: { iconTheme: { primary: '#EF4444', secondary: 'white' } },
-          }}
-        />
-      </BrowserRouter>
-    </AuthProvider>
-  </ThemeProvider>
+  <ErrorBoundary>
+    <ThemeProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppRoutes />
+          <Toaster
+            position="bottom-right"
+            toastOptions={{
+              style: {
+                background: 'var(--card)',
+                color: 'var(--text)',
+                border: '1px solid var(--border)',
+                borderRadius: '10px',
+                fontSize: '14px',
+              },
+              success: { iconTheme: { primary: '#10B981', secondary: 'white' } },
+              error: { iconTheme: { primary: '#EF4444', secondary: 'white' } },
+            }}
+          />
+        </BrowserRouter>
+      </AuthProvider>
+    </ThemeProvider>
+  </ErrorBoundary>
 );
 
 export default App;
