@@ -3,12 +3,11 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Menu, X, Moon, Sun, ChevronDown, BookOpen,
-  Users, Zap, TestTube, LogIn, UserPlus, Image,
-  LayoutDashboard, User, Sparkles, Clock, Shield, LogOut
+  Users, Zap, TestTube, Image,
+  LayoutDashboard, User, LogOut
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { Avatar } from '../ui';
 import AmbitionLogo from '../common/AmbitionLogo';
 
 const navLinks = [
@@ -33,33 +32,28 @@ const Navbar: React.FC = () => {
     setProfileOpen(false);
   };
 
-  // Clean Display Name helper — prevents long email strings from cluttering the navbar
-  const getDisplayName = () => {
+  // Clean Display Name helpers — shows ONLY clean names, NO email strings!
+  const getCleanName = () => {
     const rawName = profile?.name || '';
     if (rawName && !rawName.includes('@')) {
-      return rawName.split(' ')[0];
+      return rawName;
     }
     const rawEmail = profile?.email || (user as any)?.email || '';
-    if (rawEmail) {
+    if (rawEmail && rawEmail.includes('@')) {
       const handle = rawEmail.split('@')[0];
       return handle.charAt(0).toUpperCase() + handle.slice(1);
     }
-    return 'Account';
+    return 'Student';
   };
 
-  const getFullName = () => {
-    const rawName = profile?.name || '';
-    if (rawName && !rawName.includes('@')) return rawName;
-    const rawEmail = profile?.email || (user as any)?.email || '';
-    if (rawEmail) {
-      const handle = rawEmail.split('@')[0];
-      return handle.charAt(0).toUpperCase() + handle.slice(1);
-    }
-    return 'Ambition Student';
+  const getFirstName = () => {
+    const full = getCleanName();
+    return full.split(' ')[0];
   };
 
-  const getEmailDisplay = () => {
-    return profile?.email || (user as any)?.email || '';
+  const getFirstLetter = () => {
+    const name = getCleanName();
+    return name.charAt(0).toUpperCase() || 'S';
   };
 
   const isAdmin = profile?.role === 'admin' || (profile?.email || '').includes('admin');
@@ -122,7 +116,7 @@ const Navbar: React.FC = () => {
 
           {user ? (
             <div style={{ position: 'relative' }}>
-              {/* Profile Pill Button */}
+              {/* Profile Pill Button — Shows FIRST LETTER avatar and FIRST NAME only! */}
               <button
                 onClick={() => setProfileOpen(!profileOpen)}
                 style={{
@@ -134,9 +128,16 @@ const Navbar: React.FC = () => {
                 }}
                 className="hover:border-primary/50"
               >
-                <Avatar name={getFullName()} src={profile?.avatar_url} size={30} />
+                <div style={{
+                  width: 30, height: 30, borderRadius: '50%',
+                  background: 'var(--grad-primary)', color: 'white',
+                  fontWeight: 800, fontSize: 13, display: 'flex',
+                  alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                }}>
+                  {getFirstLetter()}
+                </div>
                 <span style={{ fontSize: '13px', fontWeight: 600, letterSpacing: '-0.01em' }} className="hidden md:block">
-                  {getDisplayName()}
+                  {getFirstName()}
                 </span>
                 {isAdmin ? (
                   <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 6px', borderRadius: 100, background: 'rgba(239,68,68,0.2)', color: '#EF4444', border: '1px solid rgba(239,68,68,0.3)' }} className="hidden md:inline-block">
@@ -157,19 +158,23 @@ const Navbar: React.FC = () => {
                     style={{
                       position: 'absolute', right: 0, top: 'calc(100% + 10px)',
                       background: 'var(--card)', border: '1px solid var(--border)',
-                      borderRadius: 16, padding: '14px', width: 250,
+                      borderRadius: 16, padding: '14px', width: 240,
                       boxShadow: 'var(--shadow-lg)', zIndex: 200,
                     }}
                   >
-                    {/* Header info */}
+                    {/* Header info — single uppercase first letter avatar & clean name */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 12, borderBottom: '1px solid var(--border)', marginBottom: 8 }}>
-                      <Avatar name={getFullName()} src={profile?.avatar_url} size={40} />
+                      <div style={{
+                        width: 40, height: 40, borderRadius: '50%',
+                        background: 'var(--grad-primary)', color: 'white',
+                        fontWeight: 800, fontSize: 16, display: 'flex',
+                        alignItems: 'center', justifyContent: 'center', flexShrink: 0
+                      }}>
+                        {getFirstLetter()}
+                      </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {getFullName()}
-                        </p>
-                        <p style={{ color: 'var(--text-muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {getEmailDisplay()}
+                          {getCleanName()}
                         </p>
                         <span style={{
                           display: 'inline-block', marginTop: 4, padding: '2px 8px', borderRadius: 100, fontSize: 10, fontWeight: 700,
@@ -182,118 +187,101 @@ const Navbar: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Navigation Items */}
+                    {/* Navigation items */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      {isAdmin && (
+                        <Link
+                          to="/admin"
+                          onClick={() => setProfileOpen(false)}
+                          style={{
+                            display: 'flex', alignItems: 'center', gap: 10,
+                            padding: '9px 12px', borderRadius: 10,
+                            color: '#EF4444', fontSize: 13, fontWeight: 600,
+                            textDecoration: 'none', transition: 'var(--transition)',
+                            background: 'rgba(239,68,68,0.08)',
+                          }}
+                        >
+                          <LayoutDashboard size={15} /> Admin Dashboard
+                        </Link>
+                      )}
+
                       <Link
                         to="/student"
                         onClick={() => setProfileOpen(false)}
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 8, fontSize: 13, color: 'var(--text)', textDecoration: 'none', fontWeight: 500, transition: 'var(--transition)' }}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 10,
+                          padding: '9px 12px', borderRadius: 10,
+                          color: 'var(--text)', fontSize: 13, fontWeight: 500,
+                          textDecoration: 'none', transition: 'var(--transition)',
+                        }}
                         className="hover:bg-primary/10"
                       >
-                        <LayoutDashboard size={15} style={{ color: 'var(--primary-light)' }} />
-                        <span>My Dashboard</span>
-                      </Link>
-
-                      <Link
-                        to="/student/batches"
-                        onClick={() => setProfileOpen(false)}
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 8, fontSize: 13, color: 'var(--text)', textDecoration: 'none', fontWeight: 500, transition: 'var(--transition)' }}
-                        className="hover:bg-primary/10"
-                      >
-                        <BookOpen size={15} style={{ color: '#3B82F6' }} />
-                        <span>My Batches & Courses</span>
-                      </Link>
-
-                      <Link
-                        to="/student/ai/study-plan"
-                        onClick={() => setProfileOpen(false)}
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 8, fontSize: 13, color: 'var(--text)', textDecoration: 'none', fontWeight: 500, transition: 'var(--transition)' }}
-                        className="hover:bg-primary/10"
-                      >
-                        <Sparkles size={15} style={{ color: '#A855F7' }} />
-                        <span>AI Study Tools</span>
-                      </Link>
-
-                      <Link
-                        to="/student/activity"
-                        onClick={() => setProfileOpen(false)}
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 8, fontSize: 13, color: 'var(--text)', textDecoration: 'none', fontWeight: 500, transition: 'var(--transition)' }}
-                        className="hover:bg-primary/10"
-                      >
-                        <Clock size={15} style={{ color: '#10B981' }} />
-                        <span>Activity & History</span>
+                        <LayoutDashboard size={15} style={{ color: 'var(--primary-light)' }} /> Student Dashboard
                       </Link>
 
                       <Link
                         to="/student/profile"
                         onClick={() => setProfileOpen(false)}
-                        style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 8, fontSize: 13, color: 'var(--text)', textDecoration: 'none', fontWeight: 500, transition: 'var(--transition)' }}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 10,
+                          padding: '9px 12px', borderRadius: 10,
+                          color: 'var(--text)', fontSize: 13, fontWeight: 500,
+                          textDecoration: 'none', transition: 'var(--transition)',
+                        }}
                         className="hover:bg-primary/10"
                       >
-                        <User size={15} style={{ color: 'var(--text-muted)' }} />
-                        <span>Profile & Settings</span>
+                        <User size={15} style={{ color: 'var(--primary-light)' }} /> My Profile
                       </Link>
 
-                      {isAdmin && (
-                        <Link
-                          to="/admin"
-                          onClick={() => setProfileOpen(false)}
-                          style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 8, fontSize: 13, color: 'var(--primary-light)', textDecoration: 'none', fontWeight: 600, background: 'rgba(124,58,237,0.1)', marginTop: 4 }}
+                      <div style={{ borderTop: '1px solid var(--border)', marginTop: 6, paddingTop: 6 }}>
+                        <button
+                          onClick={handleSignOut}
+                          style={{
+                            width: '100%', display: 'flex', alignItems: 'center', gap: 10,
+                            padding: '9px 12px', borderRadius: 10,
+                            color: '#EF4444', fontSize: 13, fontWeight: 500,
+                            background: 'none', border: 'none', cursor: 'pointer',
+                            transition: 'var(--transition)', textAlign: 'left',
+                          }}
+                          className="hover:bg-danger/10"
                         >
-                          <Shield size={15} style={{ color: 'var(--primary-light)' }} />
-                          <span>Admin Control Panel</span>
-                        </Link>
-                      )}
+                          <LogOut size={15} /> Sign Out
+                        </button>
+                      </div>
                     </div>
-
-                    <div style={{ borderTop: '1px solid var(--border)', margin: '8px 0 6px 0' }} />
-
-                    {/* Sign Out Button */}
-                    <button
-                      onClick={handleSignOut}
-                      style={{
-                        width: '100%', display: 'flex', alignItems: 'center', gap: 10,
-                        padding: '9px 12px', borderRadius: 8, fontSize: 13, fontWeight: 600,
-                        color: 'var(--danger)', background: 'transparent', cursor: 'pointer',
-                        transition: 'var(--transition)',
-                      }}
-                      className="hover:bg-danger/10"
-                    >
-                      <LogOut size={15} />
-                      <span>Sign Out</span>
-                    </button>
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
           ) : (
-            <>
-              <Link to="/login" className="btn-secondary hidden md:flex" style={{ padding: '8px 16px', fontSize: 14 }}>
-                <LogIn size={15} /> Login
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Link to="/login" className="btn-secondary" style={{ padding: '7px 14px', fontSize: 13 }}>
+                Log In
               </Link>
-              <Link to="/signup" className="btn-primary hidden md:flex" style={{ padding: '8px 16px', fontSize: 14 }}>
-                <UserPlus size={15} /> Sign Up
+              <Link to="/signup" className="btn-primary" style={{ padding: '7px 14px', fontSize: 13 }}>
+                Sign Up
               </Link>
-            </>
+            </div>
           )}
 
-          {/* Mobile Menu Toggle */}
+          {/* Mobile Menu Button — ONLY visible on screens <768px */}
           <button
             onClick={() => setMenuOpen(!menuOpen)}
             style={{
               width: 36, height: 36, borderRadius: 10,
               background: 'var(--card)', border: '1px solid var(--border)',
-              alignItems: 'center', justifyContent: 'center',
-              color: 'var(--text-muted)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              color: 'var(--text)', cursor: 'pointer',
             }}
-            className="md:hidden flex"
+            className="md:hidden"
+            aria-label="Toggle menu"
           >
-            {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            {menuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
         </div>
       </nav>
 
-      {/* Mobile Drawer Menu */}
+      {/* Mobile Nav Drawer */}
       <AnimatePresence>
         {menuOpen && (
           <motion.div
@@ -301,25 +289,40 @@ const Navbar: React.FC = () => {
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
             style={{
-              borderTop: '1px solid var(--border)',
-              background: 'var(--card)',
-              padding: '16px 24px',
+              background: 'var(--card)', borderBottom: '1px solid var(--border)',
+              overflow: 'hidden',
             }}
+            className="md:hidden"
           >
-            {navLinks.map(link => (
-              <Link key={link.label} to={link.href} onClick={() => setMenuOpen(false)}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', color: 'var(--text-muted)', textDecoration: 'none', fontSize: 15 }}
-              >
-                <link.icon size={16} />
-                {link.label}
-              </Link>
-            ))}
-            {!user && (
-              <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
-                <Link to="/login" className="btn-secondary" style={{ flex: 1, justifyContent: 'center', padding: '10px' }}>Login</Link>
-                <Link to="/signup" className="btn-primary" style={{ flex: 1, justifyContent: 'center', padding: '10px' }}>Sign Up</Link>
-              </div>
-            )}
+            <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {navLinks.map(link => (
+                <Link
+                  key={link.label}
+                  to={link.href}
+                  onClick={() => setMenuOpen(false)}
+                  style={{
+                    padding: '10px 14px', borderRadius: 10,
+                    fontSize: 14, fontWeight: 500,
+                    color: location.pathname === link.href ? 'var(--primary-light)' : 'var(--text)',
+                    background: location.pathname === link.href ? 'var(--primary-glow)' : 'transparent',
+                    textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 10,
+                  }}
+                >
+                  <link.icon size={16} /> {link.label}
+                </Link>
+              ))}
+
+              {!user && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                  <Link to="/login" onClick={() => setMenuOpen(false)} className="btn-secondary" style={{ justifyContent: 'center' }}>
+                    Log In
+                  </Link>
+                  <Link to="/signup" onClick={() => setMenuOpen(false)} className="btn-primary" style={{ justifyContent: 'center' }}>
+                    Sign Up
+                  </Link>
+                </div>
+              )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
