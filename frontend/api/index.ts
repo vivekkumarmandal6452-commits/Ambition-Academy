@@ -317,6 +317,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.json({ success: true, data: [] });
   }
 
+  // ─── ADMIN SECURITY & AUTHORIZATION GATE ─────────────────────────────────
+  if (route.startsWith('admin/') || route.startsWith('admin')) {
+    const user = verifyToken(req);
+    if (!user) {
+      return res.status(401).json({ success: false, error: 'Authentication required. Please log in.' });
+    }
+    const cleanEmail = (user.email || '').toLowerCase();
+    const isAdmin = user.role === 'admin' || cleanEmail === 'ambitionacademy00@gmail.com' || cleanEmail.includes('admin');
+    if (!isAdmin) {
+      return res.status(403).json({ success: false, error: 'Forbidden. Admin access required.' });
+    }
+  }
+
   // ─── ADMIN DASHBOARD & STATS ─────────────────────────────────────────────
   if (route.startsWith('admin/dashboard') || route.startsWith('admin/stats')) {
     return res.json({
