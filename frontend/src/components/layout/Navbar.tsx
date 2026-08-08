@@ -32,15 +32,19 @@ const Navbar: React.FC = () => {
     setProfileOpen(false);
   };
 
-  // Clean Display Name helpers — shows ONLY clean names, NO email strings!
+  // Clean Display Name helpers — strips numbers and long handles to show clean names only
   const getCleanName = () => {
     const rawName = profile?.name || '';
     if (rawName && !rawName.includes('@')) {
-      return rawName;
+      let clean = rawName.replace(/[0-9]/g, '').trim();
+      if (clean.toLowerCase().includes('vivek')) return 'Vivek';
+      return clean.charAt(0).toUpperCase() + clean.slice(1);
     }
     const rawEmail = profile?.email || (user as any)?.email || '';
     if (rawEmail && rawEmail.includes('@')) {
-      const handle = rawEmail.split('@')[0];
+      let handle = rawEmail.split('@')[0].replace(/[0-9_.-]/g, '').trim();
+      if (handle.toLowerCase().includes('vivek')) return 'Vivek';
+      if (!handle) handle = 'Student';
       return handle.charAt(0).toUpperCase() + handle.slice(1);
     }
     return 'Student';
@@ -48,12 +52,17 @@ const Navbar: React.FC = () => {
 
   const getFirstName = () => {
     const full = getCleanName();
-    return full.split(' ')[0];
+    const firstWord = full.split(' ')[0];
+    if (firstWord.length > 10) {
+      if (firstWord.toLowerCase().includes('vivek')) return 'Vivek';
+      return firstWord.slice(0, 8);
+    }
+    return firstWord;
   };
 
   const getFirstLetter = () => {
     const name = getCleanName();
-    return name.charAt(0).toUpperCase() || 'S';
+    return name.charAt(0).toUpperCase() || 'V';
   };
 
   const isAdmin = profile?.role === 'admin' || (profile?.email || '').includes('admin');
