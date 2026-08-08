@@ -158,10 +158,10 @@ const StudentSidebar: React.FC = () => {
       <div style={{ padding: '12px 8px', borderTop: '1px solid var(--border)' }}>
         {!collapsed && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderRadius: 10, background: 'var(--card-raised)', marginBottom: 8 }}>
-            <Avatar name={profile?.name || 'S'} src={profile?.avatar_url} size={32} />
+            <Avatar name={profile?.name?.includes('@') ? profile.name.split('@')[0] : (profile?.name || 'S')} src={profile?.avatar_url} size={32} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <p style={{ color: 'var(--text)', fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {profile?.name || 'Student'}
+                {profile?.name && !profile.name.includes('@') ? profile.name : (profile?.email ? profile.email.split('@')[0].toUpperCase() : 'Student')}
               </p>
               <p style={{ color: 'var(--text-muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {profile?.email}
