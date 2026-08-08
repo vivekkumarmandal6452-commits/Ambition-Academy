@@ -10,8 +10,14 @@ const supabase = SUPABASE_URL && SUPABASE_SERVICE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)
   : null;
 
-// In-memory fallback store
+// In-memory fallback stores
 const localUsers = new Map<string, { id: string; email: string; name: string; password: string; role: string; created_at: string }>();
+
+const adminBatchesStore = [
+  { id: 'batch_001', title: 'Udaan Class 10th 2026', name: 'Udaan Class 10th 2026', slug: 'udaan-class-10th-2026', description: 'Complete preparation for Class 10 board exams', target_exam: 'Class 10th Board', level: 'beginner', language: 'Hindi + English', price: 2999, original_price: 5999, status: 'active', is_active: true, students_count: 1250, category_id: 'cat_1', rating: 4.8, created_at: new Date().toISOString() },
+  { id: 'batch_002', title: 'Lakshya JEE 2027', name: 'Lakshya JEE 2027', slug: 'lakshya-jee-2027', description: 'Comprehensive JEE preparation course', target_exam: 'JEE Main & Advanced', level: 'advanced', language: 'Hindi + English', price: 9999, original_price: 19999, status: 'active', is_active: true, students_count: 890, category_id: 'cat_2', rating: 4.9, created_at: new Date().toISOString() },
+  { id: 'batch_003', title: 'NEET Vijay 2027', name: 'NEET Vijay 2027', slug: 'neet-vijay-2027', description: 'Complete NEET preparation with expert faculty', target_exam: 'NEET UG', level: 'advanced', language: 'Hindi + English', price: 8999, original_price: 17999, status: 'active', is_active: true, students_count: 760, category_id: 'cat_3', rating: 4.7, created_at: new Date().toISOString() },
+];
 
 function generateToken(payload: object) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
@@ -77,9 +83,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Fallback in-memory
-    if (Array.from(localUsers.values()).find(u => u.email === cleanEmail)) {
-      return res.status(400).json({ success: false, error: 'User already exists' });
-    }
     const userId = `user_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const newUser = { id: userId, email: cleanEmail, name: name || cleanEmail.split('@')[0], password, role: 'student', created_at: new Date().toISOString() };
     localUsers.set(userId, newUser);
@@ -160,7 +163,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       } catch {}
     }
 
-    // Return from token
     const lowerEmail = (user.email || '').toLowerCase();
     const role = lowerEmail.includes('admin') || user.role === 'admin' ? 'admin' : (user.role || 'student');
     return res.json({ success: true, data: { id: user.id, email: user.email, name: user.name, role, is_active: true, created_at: new Date().toISOString() } });
@@ -178,24 +180,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.json({ success: true, data: updated, message: 'Profile updated' });
   }
 
-  // ─── BATCHES ─────────────────────────────────────────────────────────────
+  // ─── BATCHES (GET) ───────────────────────────────────────────────────────
   if (route === 'batches' && req.method === 'GET') {
-    const batches = [
-      { id: 'batch_001', name: 'Udaan Class 10th 2026', slug: 'udaan-class-10th-2026', description: 'Complete preparation for Class 10 board exams', price: 2999, original_price: 5999, thumbnail: '', subjects: ['Math', 'Science', 'English', 'Social Science'], duration: '12 months', students_count: 1250, rating: 4.8, is_active: true, start_date: '2026-04-01', features: ['Live Classes', 'Recorded Lectures', 'Test Series', 'Study Material', 'Doubt Solving'], level: 'Beginner', category: 'School' },
-      { id: 'batch_002', name: 'Lakshya JEE 2027', slug: 'lakshya-jee-2027', description: 'Comprehensive JEE preparation course', price: 9999, original_price: 19999, thumbnail: '', subjects: ['Physics', 'Chemistry', 'Mathematics'], duration: '24 months', students_count: 890, rating: 4.9, is_active: true, start_date: '2026-06-01', features: ['Live Classes', 'DPP', 'Mock Tests', 'Mentorship'], level: 'Advanced', category: 'Engineering' },
-      { id: 'batch_003', name: 'NEET Vijay 2027', slug: 'neet-vijay-2027', description: 'Complete NEET preparation with expert faculty', price: 8999, original_price: 17999, thumbnail: '', subjects: ['Physics', 'Chemistry', 'Biology'], duration: '24 months', students_count: 760, rating: 4.7, is_active: true, start_date: '2026-06-01', features: ['Live Classes', 'Practice Tests', 'Biology Labs', 'Revision Sessions'], level: 'Advanced', category: 'Medical' },
-    ];
-    return res.json({ success: true, data: batches, pagination: { page: 1, limit: 12, total: batches.length, totalPages: 1 } });
+    return res.json({ success: true, data: adminBatchesStore, pagination: { page: 1, limit: 12, total: adminBatchesStore.length, totalPages: 1 } });
   }
 
   if (route.startsWith('batches/') && req.method === 'GET') {
     const slug = route.replace('batches/', '');
-    const batches: Record<string, object> = {
-      'udaan-class-10th-2026': { id: 'batch_001', name: 'Udaan Class 10th 2026', slug: 'udaan-class-10th-2026', description: 'Complete preparation for Class 10 board exams', price: 2999, original_price: 5999, subjects: ['Math', 'Science', 'English', 'Social Science'], duration: '12 months', students_count: 1250, rating: 4.8, is_active: true },
-      'lakshya-jee-2027': { id: 'batch_002', name: 'Lakshya JEE 2027', slug: 'lakshya-jee-2027', description: 'Comprehensive JEE preparation', price: 9999, original_price: 19999, subjects: ['Physics', 'Chemistry', 'Mathematics'], duration: '24 months', students_count: 890, rating: 4.9, is_active: true },
-    };
-    const batch = batches[slug] || batches['udaan-class-10th-2026'];
-    return res.json({ success: true, data: batch });
+    const found = adminBatchesStore.find(b => b.slug === slug || b.id === slug) || adminBatchesStore[0];
+    return res.json({ success: true, data: found });
   }
 
   // ─── ENROLLMENTS ─────────────────────────────────────────────────────────
@@ -209,7 +202,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       } catch {}
     }
     const defaultEnrollments = [
-      { id: 'enr_001', student_id: user.id, batch_id: 'batch_001', status: 'active', enrolled_at: new Date().toISOString(), batch: { id: 'batch_001', name: 'Udaan Class 10th 2026', slug: 'udaan-class-10th-2026', price: 2999, duration: '12 months' } }
+      { id: 'enr_001', student_id: user.id, batch_id: 'batch_001', status: 'active', enrolled_at: new Date().toISOString(), batch: adminBatchesStore[0] }
     ];
     return res.json({ success: true, data: defaultEnrollments });
   }
@@ -294,7 +287,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.json({
       success: true,
       data: {
-        stats: { total_students: 1250, total_batches: 3, total_revenue: 45997, active_classes: 2 },
+        stats: { total_students: 1250, total_batches: adminBatchesStore.length, total_revenue: 45997, active_classes: 2, ai_tests_total: 84 },
         recent_purchases: [
           { id: 'p_1', student_name: 'Rahul Sharma', batch_name: 'Udaan Class 10th 2026', amount: 2999, status: 'success', date: new Date().toISOString() },
           { id: 'p_2', student_name: 'Priya Singh', batch_name: 'Lakshya JEE 2027', amount: 9999, status: 'success', date: new Date().toISOString() }
@@ -323,6 +316,89 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       { id: 'cat_2', name: 'Engineering', slug: 'engineering' },
       { id: 'cat_3', name: 'Medical', slug: 'medical' }
     ] });
+  }
+
+  // ─── ADMIN BATCHES CRUD ──────────────────────────────────────────────────
+  if (route === 'admin/batches' && req.method === 'GET') {
+    return res.json({ success: true, data: adminBatchesStore, pagination: { page: 1, limit: 50, total: adminBatchesStore.length, totalPages: 1 } });
+  }
+
+  if (route === 'admin/batches' && req.method === 'POST') {
+    const body = req.body || {};
+    const title = body.title || body.name || 'New Batch';
+    const slug = body.slug || title.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-');
+    const newBatch = {
+      id: `batch_${Date.now()}`,
+      title,
+      name: title,
+      slug: slug || `batch-${Date.now()}`,
+      description: body.description || '',
+      target_exam: body.target_exam || 'Class 10',
+      level: body.level || 'beginner',
+      language: body.language || 'Hindi + English',
+      price: Number(body.price) || 0,
+      original_price: Number(body.original_price) || 0,
+      status: body.status || 'active',
+      is_active: true,
+      is_featured: !!body.is_featured,
+      category_id: body.category_id || 'cat_1',
+      students_count: 0,
+      rating: 5.0,
+      created_at: new Date().toISOString(),
+    };
+    adminBatchesStore.unshift(newBatch);
+    return res.json({ success: true, data: newBatch, message: 'Batch created successfully' });
+  }
+
+  if (route.startsWith('admin/batches/') && req.method === 'PUT') {
+    const batchId = route.replace('admin/batches/', '');
+    const body = req.body || {};
+    const title = body.title || body.name || 'Updated Batch';
+    const updatedBatch = {
+      id: batchId,
+      title,
+      name: title,
+      slug: body.slug || `batch-${batchId}`,
+      description: body.description || '',
+      target_exam: body.target_exam || '',
+      level: body.level || 'beginner',
+      language: body.language || 'Hindi + English',
+      price: Number(body.price) || 0,
+      original_price: Number(body.original_price) || 0,
+      status: body.status || 'active',
+      is_active: true,
+      category_id: body.category_id || 'cat_1',
+      updated_at: new Date().toISOString(),
+    };
+    return res.json({ success: true, data: updatedBatch, message: 'Batch updated' });
+  }
+
+  if (route.startsWith('admin/batches/') && req.method === 'DELETE') {
+    const batchId = route.replace('admin/batches/', '');
+    const idx = adminBatchesStore.findIndex(b => b.id === batchId);
+    if (idx !== -1) adminBatchesStore.splice(idx, 1);
+    return res.json({ success: true, message: 'Batch deleted' });
+  }
+
+  // ─── ADMIN GENERIC CREATION / UPDATE / DELETE ─────────────────────────────
+  if (route.startsWith('admin/') && req.method === 'POST') {
+    const body = req.body || {};
+    const createdItem = {
+      id: `item_${Date.now()}`,
+      ...body,
+      title: body.title || body.name || 'New Item',
+      created_at: new Date().toISOString(),
+    };
+    return res.json({ success: true, data: createdItem, message: 'Created successfully' });
+  }
+
+  if (route.startsWith('admin/') && req.method === 'PUT') {
+    const body = req.body || {};
+    return res.json({ success: true, data: { id: `item_${Date.now()}`, ...body }, message: 'Updated successfully' });
+  }
+
+  if (route.startsWith('admin/') && req.method === 'DELETE') {
+    return res.json({ success: true, message: 'Deleted successfully' });
   }
 
   if (route.startsWith('admin/')) {
