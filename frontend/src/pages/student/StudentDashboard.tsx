@@ -115,23 +115,26 @@ const StudentDashboard: React.FC = () => {
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
-              {enrollments.map(enrollment => (
-                <Link key={enrollment.id} to={`/student/batch/${enrollment.batch_id}`} style={{ textDecoration: 'none' }}>
-                  <motion.div className="card" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: 16 }} whileHover={{ y: -3 }}>
-                    <div style={{ width: 48, height: 48, borderRadius: 12, background: 'var(--grad-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <BookOpen size={22} color="white" />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {enrollment.batches?.title || 'Batch'}
-                      </p>
-                      <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>{enrollment.batches?.target_exam}</p>
-                      <ProgressBar value={0} max={100} className="mt-3" />
-                    </div>
-                    <ArrowRight size={16} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
-                  </motion.div>
-                </Link>
-              ))}
+              {enrollments.map(enrollment => {
+                const b = enrollment.batch || enrollment.batches;
+                return (
+                  <Link key={enrollment.id} to={`/student/batch/${enrollment.batch_id}`} style={{ textDecoration: 'none' }}>
+                    <motion.div className="card" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: 16 }} whileHover={{ y: -3 }}>
+                      <div style={{ width: 48, height: 48, borderRadius: 12, background: 'var(--grad-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                        <BookOpen size={22} color="white" />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {b?.title || 'Batch'}
+                        </p>
+                        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>{b?.target_exam}</p>
+                        <ProgressBar value={0} max={100} className="mt-3" />
+                      </div>
+                      <ArrowRight size={16} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
+                    </motion.div>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </div>

@@ -114,6 +114,7 @@ export interface Enrollment {
   batch_id: string;
   status: string;
   enrolled_at: string;
+  batch?: Batch;
   batches?: Batch;
 }
 

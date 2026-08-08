@@ -43,7 +43,7 @@ const MyBatchesPage: React.FC = () => {
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 20 }}>
           {enrollments.map((enrollment, i) => {
-            const batch = enrollment.batches;
+            const batch = enrollment.batch || enrollment.batches;
             if (!batch) return null;
             return (
               <motion.div key={enrollment.id} className="card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
