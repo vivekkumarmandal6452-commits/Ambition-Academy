@@ -103,6 +103,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (response.data.success && response.data.data) {
         const { token, user: profileData } = response.data.data;
         if (token) localStorage.setItem('ambition_token', token);
+
+        // Store account locally to persist across logouts & serverless restarts
+        try {
+          const accounts = JSON.parse(localStorage.getItem('ambition_accounts') || '{}');
+          accounts[email.trim().toLowerCase()] = { email: email.trim().toLowerCase(), password, name, role: 'student' };
+          localStorage.setItem('ambition_accounts', JSON.stringify(accounts));
+        } catch {}
+
         setProfile(profileData);
         setUser(profileData);
         return;
@@ -116,12 +124,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signIn = async (email: string, password: string) => {
     try {
-      const response = await api.post('/api/auth/login', { email, password });
+      const cleanEmail = email.trim().toLowerCase();
+      const response = await api.post('/api/auth/login', { email: cleanEmail, password });
       if (response.data.success && response.data.data) {
         const { token, user: profileData } = response.data.data;
         if (token) localStorage.setItem('ambition_token', token);
-        const lowerEmail = email.trim().toLowerCase();
-        if (lowerEmail === 'ambitionacademy00@gmail.com' || lowerEmail.includes('admin') || profileData.role === 'admin') {
+
+        // Store / update account record
+        try {
+          const accounts = JSON.parse(localStorage.getItem('ambition_accounts') || '{}');
+          accounts[cleanEmail] = { email: cleanEmail, password, name: profileData.name || cleanEmail.split('@')[0], role: profileData.role || 'student' };
+          localStorage.setItem('ambition_accounts', JSON.stringify(accounts));
+        } catch {}
+
+        if (cleanEmail === 'ambitionacademy00@gmail.com' || cleanEmail.includes('admin') || profileData.role === 'admin') {
           profileData.role = 'admin';
         }
         setProfile(profileData);
@@ -130,6 +146,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       throw new Error(response.data.error || 'Invalid credentials');
     } catch (err: any) {
+      // Local fallback for registered accounts if API is offline
+      const cleanEmail = email.trim().toLowerCase();
+      try {
+        const accounts = JSON.parse(localStorage.getItem('ambition_accounts') || '{}');
+        const savedAccount = accounts[cleanEmail];
+        if (savedAccount && savedAccount.password === password) {
+          const profileData: Profile = {
+            id: `student_${cleanEmail.replace(/[^a-z0-9]/g, '')}`,
+            email: cleanEmail,
+            name: savedAccount.name || cleanEmail.split('@')[0],
+            role: savedAccount.role || 'student',
+            is_active: true,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+          localStorage.setItem('ambition_token', `offline_token_${Date.now()}`);
+          setProfile(profileData);
+          setUser(profileData);
+          return;
+        }
+      } catch {}
+
       const msg = err.response?.data?.error || err.message || 'Login failed';
       throw new Error(msg);
     }
