@@ -61,9 +61,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Robust route extraction from req.url or query params
   const rawUrl = (req.url || '').split('?')[0];
   let route = rawUrl.replace(/^\/api\//, '').replace(/^\//, '');
-  if (!route && Array.isArray(req.query.path)) {
-    route = req.query.path.join('/');
+  if (!route || route === 'api') {
+    if (typeof req.query.path === 'string') {
+      route = req.query.path;
+    } else if (Array.isArray(req.query.path)) {
+      route = req.query.path.join('/');
+    }
   }
+  route = (route || '').replace(/^\/api\//, '').replace(/^\//, '');
 
   // ─── HEALTH ─────────────────────────────────────────────────────────────
   if (route === 'health') {
