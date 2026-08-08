@@ -54,35 +54,19 @@ export const enrollmentService = {
     let serverEnrollments: any[] = [];
     try {
       const { data } = await api.get('/api/enrollments/me');
-      serverEnrollments = data.data || [];
+      if (data.success && Array.isArray(data.data)) {
+        serverEnrollments = data.data;
+      }
     } catch {}
 
-    // Load locally saved user enrollments
     let userEnrollments: any[] = [];
     try {
       userEnrollments = JSON.parse(localStorage.getItem('ambition_my_enrollments') || '[]');
     } catch {}
 
-    // Also include default admin custom batches if list is empty
-    let customBatches: any[] = [];
-    try {
-      customBatches = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-    } catch {}
-
-    const customBatchEnrollments = customBatches.map((cb: any) => ({
-      id: `enr_${cb.id}`,
-      student_id: 'current_user',
-      batch_id: cb.id,
-      status: 'active',
-      enrolled_at: new Date().toISOString(),
-      batch: cb,
-      batches: cb,
-    }));
-
-    // Merge all sources without duplicates
-    const combined = [...userEnrollments, ...serverEnrollments, ...customBatchEnrollments];
+    const combined = [...serverEnrollments, ...userEnrollments];
     const unique = combined.filter((enr: any, index: number, self: any[]) =>
-      index === self.findIndex((t: any) => t.batch_id === enr.batch_id || t.id === enr.id)
+      index === self.findIndex((t: any) => (t.batch_id && t.batch_id === enr.batch_id) || t.id === enr.id)
     );
 
     return unique;
@@ -95,10 +79,9 @@ export const enrollmentService = {
       resultData = data;
     } catch {}
 
-    // Fetch batch details and persist to ambition_my_enrollments
     try {
       const batchObj = await batchService.getById(batchId);
-      const newEnrollment = {
+      const newEnrollment = resultData?.data || {
         id: `enroll_${Date.now()}`,
         student_id: 'current_user',
         batch_id: batchId,
@@ -107,6 +90,7 @@ export const enrollmentService = {
         batch: batchObj,
         batches: batchObj,
       };
+
       const existing = JSON.parse(localStorage.getItem('ambition_my_enrollments') || '[]');
       const filtered = existing.filter((e: any) => e.batch_id !== batchId);
       localStorage.setItem('ambition_my_enrollments', JSON.stringify([newEnrollment, ...filtered]));

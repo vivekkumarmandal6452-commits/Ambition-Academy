@@ -12,6 +12,7 @@ const supabase = SUPABASE_URL && SUPABASE_SERVICE_KEY
 
 // In-memory fallback stores
 const localUsers = new Map<string, { id: string; email: string; name: string; password: string; role: string; created_at: string }>();
+const localEnrollments = new Map<string, any[]>();
 
 const adminBatchesStore = [
   { id: 'batch_001', title: 'Udaan Class 10th 2026', name: 'Udaan Class 10th 2026', slug: 'udaan-class-10th-2026', description: 'Complete preparation for Class 10 board exams', target_exam: 'Class 10th Board', level: 'beginner', language: 'Hindi + English', price: 2999, original_price: 5999, status: 'active', is_active: true, students_count: 1250, category_id: 'cat_1', rating: 4.8, created_at: new Date().toISOString() },
@@ -209,27 +210,112 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (route === 'enrollments/me' && req.method === 'GET') {
     const user = verifyToken(req);
     if (!user) return res.status(401).json({ success: false, error: 'Unauthorized' });
+
+    let list: any[] = [];
     if (supabase) {
       try {
         const { data } = await supabase.from('enrollments').select('*, batch:batches(*)').eq('student_id', user.id);
-        if (data) return res.json({ success: true, data });
+        if (data && data.length > 0) list = data;
       } catch {}
     }
-    const defaultEnrollments = [
-      { id: 'enr_001', student_id: user.id, batch_id: 'batch_001', status: 'active', enrolled_at: new Date().toISOString(), batch: adminBatchesStore[0] }
-    ];
-    return res.json({ success: true, data: defaultEnrollments });
+
+    const localList = localEnrollments.get(user.id) || [];
+    if (localList.length > 0) {
+      list = [...localList, ...list.filter(sb => !localList.some(lb => lb.batch_id === sb.batch_id))];
+    }
+
+    if (list.length === 0) {
+      const defaultEnr = {
+        id: `enr_default_${user.id}`,
+        student_id: user.id,
+        batch_id: adminBatchesStore[0].id,
+        status: 'active',
+        enrolled_at: new Date().toISOString(),
+        batch: adminBatchesStore[0],
+        batches: adminBatchesStore[0],
+      };
+      list = [defaultEnr];
+      localEnrollments.set(user.id, list);
+    }
+
+    return res.json({ success: true, data: list });
   }
 
   if (route.includes('enroll-check')) {
-    return res.json({ success: true, data: { enrolled: true, enrollment: { id: 'enr_001', status: 'active' } } });
+    const user = verifyToken(req);
+    if (!user) return res.json({ success: true, data: { enrolled: false, enrollment: null } });
+
+    const batchId = route.split('/')[1] || route.split('/')[0];
+    const userEnrs = localEnrollments.get(user.id) || [];
+    const found = userEnrs.find(e => e.batch_id === batchId || e.batch?.slug === batchId || e.batch?.id === batchId);
+
+    if (found) {
+      return res.json({ success: true, data: { enrolled: true, enrollment: found } });
+    }
+
+    if (supabase) {
+      try {
+        const { data } = await supabase.from('enrollments').select('*').eq('student_id', user.id).eq('batch_id', batchId).maybeSingle();
+        if (data) {
+          return res.json({ success: true, data: { enrolled: true, enrollment: data } });
+        }
+      } catch {}
+    }
+
+    return res.json({ success: true, data: { enrolled: false, enrollment: null } });
   }
 
   if (route === 'enrollments' && req.method === 'POST') {
     const user = verifyToken(req);
     if (!user) return res.status(401).json({ success: false, error: 'Unauthorized' });
-    const { batch_id } = req.body || {};
-    return res.json({ success: true, data: { id: `enroll_${Date.now()}`, student_id: user.id, batch_id, enrolled_at: new Date().toISOString(), status: 'active' }, message: 'Enrolled successfully' });
+    const { batch_id, payment_method } = req.body || {};
+    if (!batch_id) return res.status(400).json({ success: false, error: 'Batch ID is required' });
+
+    const existingList = localEnrollments.get(user.id) || [];
+    const alreadyEnrolled = existingList.find(e => e.batch_id === batch_id);
+    if (alreadyEnrolled) {
+      return res.json({ success: true, data: alreadyEnrolled, message: 'Already enrolled in this batch' });
+    }
+
+    const batchObj = adminBatchesStore.find(b => b.id === batch_id || b.slug === batch_id) || {
+      id: batch_id,
+      title: 'Ambition Premium Batch',
+      slug: 'ambition-premium-batch',
+      target_exam: 'Class 10th',
+      price: 2999,
+      original_price: 5999,
+      status: 'active',
+      is_active: true,
+      students_count: 100,
+    };
+
+    const newEnrollment = {
+      id: `enr_${Date.now()}`,
+      student_id: user.id,
+      batch_id: batchObj.id,
+      status: 'active',
+      enrolled_at: new Date().toISOString(),
+      payment_method: payment_method || 'upi',
+      batch: batchObj,
+      batches: batchObj,
+    };
+
+    if (supabase) {
+      try {
+        await supabase.from('enrollments').upsert({
+          id: newEnrollment.id,
+          student_id: user.id,
+          batch_id: batchObj.id,
+          status: 'active',
+          enrolled_at: newEnrollment.enrolled_at,
+        });
+      } catch {}
+    }
+
+    existingList.unshift(newEnrollment);
+    localEnrollments.set(user.id, existingList);
+
+    return res.json({ success: true, data: newEnrollment, message: 'Enrolled successfully' });
   }
 
   // ─── PROGRESS ────────────────────────────────────────────────────────────
