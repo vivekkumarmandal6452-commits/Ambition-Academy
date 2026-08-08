@@ -213,7 +213,12 @@ const AdminGalleryPage: React.FC = () => {
             {items.map(item => (
               <div key={item.id} className="card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ height: 180, overflow: 'hidden', position: 'relative' }}>
-                  <img src={item.image_url} alt={item.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <img
+                    src={item.image_url}
+                    alt={item.title}
+                    onError={(e) => { (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80'; }}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
                   <span style={{
                     position: 'absolute', top: 10, left: 10,
                     background: 'rgba(0,0,0,0.7)', color: 'white',

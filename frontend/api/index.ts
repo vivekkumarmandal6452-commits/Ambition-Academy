@@ -19,6 +19,15 @@ const adminBatchesStore = [
   { id: 'batch_003', title: 'NEET Vijay 2027', name: 'NEET Vijay 2027', slug: 'neet-vijay-2027', description: 'Complete NEET preparation with expert faculty', target_exam: 'NEET UG', level: 'advanced', language: 'Hindi + English', price: 8999, original_price: 17999, status: 'active', is_active: true, students_count: 760, category_id: 'cat_3', rating: 4.7, created_at: new Date().toISOString() },
 ];
 
+const adminGalleryStore = [
+  { id: 'gal_1', title: 'Top Rankers Felicitations 2026', category: 'Events', description: 'Celebrating our top 10 JEE & NEET Rankers with awards and scholarships.', image_url: 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80', created_at: new Date().toISOString() },
+  { id: 'gal_2', title: 'Smart Interactive Classroom', category: 'Infrastructure', description: 'State-of-the-art digital smart boards for crystal-clear concept visualization.', image_url: 'https://images.unsplash.com/photo-1580582932707-520aed937b7b?auto=format&fit=crop&w=800&q=80', created_at: new Date().toISOString() },
+  { id: 'gal_3', title: 'Physics & Chemistry Practical Lab', category: 'Labs', description: 'Hands-on practical experiments guided by experienced senior faculty.', image_url: 'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=800&q=80', created_at: new Date().toISOString() },
+  { id: 'gal_4', title: '1-on-1 Doubt Clearing Counter', category: 'Academic', description: 'Dedicated daily doubt sessions with subject experts.', image_url: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=800&q=80', created_at: new Date().toISOString() },
+  { id: 'gal_5', title: 'Quiet Study Library & Resource Center', category: 'Infrastructure', description: '24/7 quiet reading room equipped with 10,000+ reference books.', image_url: 'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=800&q=80', created_at: new Date().toISOString() },
+  { id: 'gal_6', title: 'Annual Sports & Cultural Meet', category: 'Events', description: 'Fostering overall personality development and teamwork among students.', image_url: 'https://images.unsplash.com/photo-1511578314322-379afb476865?auto=format&fit=crop&w=800&q=80', created_at: new Date().toISOString() },
+];
+
 function generateToken(payload: object) {
   return jwt.sign(payload, JWT_SECRET, { expiresIn: '7d' });
 }
@@ -255,6 +264,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (route.startsWith('doubts') && req.method === 'POST') {
     return res.json({ success: true, data: { id: `doubt_${Date.now()}`, status: 'open', message: 'Doubt submitted successfully' } });
+  }
+
+  // ─── GALLERY ─────────────────────────────────────────────────────────────
+  if (route.startsWith('gallery') || route.startsWith('admin/gallery')) {
+    if (req.method === 'POST') {
+      const body = req.body || {};
+      const newPhoto = {
+        id: `gal_${Date.now()}`,
+        title: body.title || 'Ambition Campus Photo',
+        image_url: body.image_url || 'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=800&q=80',
+        category: body.category || 'Events',
+        description: body.description || '',
+        created_at: new Date().toISOString(),
+      };
+      adminGalleryStore.unshift(newPhoto);
+      return res.json({ success: true, data: newPhoto, message: 'Photo uploaded successfully' });
+    }
+
+    if (req.method === 'DELETE') {
+      const photoId = route.split('/').pop();
+      const idx = adminGalleryStore.findIndex(g => g.id === photoId);
+      if (idx !== -1) adminGalleryStore.splice(idx, 1);
+      return res.json({ success: true, message: 'Photo deleted' });
+    }
+
+    return res.json({ success: true, data: adminGalleryStore });
   }
 
   // ─── NOTIFICATIONS ───────────────────────────────────────────────────────
