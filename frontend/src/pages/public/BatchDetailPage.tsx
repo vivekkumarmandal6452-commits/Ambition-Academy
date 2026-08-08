@@ -188,11 +188,11 @@ const BatchDetailPage: React.FC = () => {
                   ) : (
                     <div>
                       <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text)' }}>
-                        ₹{batch.price.toLocaleString('en-IN')}
+                        ₹{(Number(batch.price) || 0).toLocaleString('en-IN')}
                       </div>
                       {batch.original_price && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ color: 'var(--text-faint)', textDecoration: 'line-through', fontSize: 14 }}>₹{batch.original_price.toLocaleString('en-IN')}</span>
+                          <span style={{ color: 'var(--text-faint)', textDecoration: 'line-through', fontSize: 14 }}>₹{(Number(batch.original_price) || 0).toLocaleString('en-IN')}</span>
                           <span style={{ color: '#10B981', fontSize: 13, fontWeight: 700 }}>
                             {Math.round(((batch.original_price - batch.price) / batch.original_price) * 100)}% OFF
                           </span>

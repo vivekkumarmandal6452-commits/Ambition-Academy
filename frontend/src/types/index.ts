@@ -53,6 +53,7 @@ export interface Batch {
   total_lectures?: number;
   total_duration_hours?: number;
   enrolled_count: number;
+  students_count?: number;
   is_featured: boolean;
   what_you_learn?: string[];
   requirements?: string[];

@@ -71,7 +71,7 @@ const BatchCard: React.FC<{ batch: Batch }> = ({ batch }) => {
 
         <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-muted)', fontSize: 12 }}>
-            <Users size={13} /> {batch.enrolled_count.toLocaleString()}
+            <Users size={13} /> {(batch.students_count || batch.enrolled_count || 0).toLocaleString()}
           </div>
           {batch.total_lectures && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--text-muted)', fontSize: 12 }}>
@@ -92,11 +92,11 @@ const BatchCard: React.FC<{ batch: Batch }> = ({ batch }) => {
             ) : (
               <div>
                 <span style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1.1rem' }}>
-                  ₹{batch.price.toLocaleString('en-IN')}
+                  ₹{(Number(batch.price) || 0).toLocaleString('en-IN')}
                 </span>
                 {batch.original_price && (
                   <span style={{ color: 'var(--text-faint)', fontSize: 13, marginLeft: 6, textDecoration: 'line-through' }}>
-                    ₹{batch.original_price.toLocaleString('en-IN')}
+                    ₹{(Number(batch.original_price) || 0).toLocaleString('en-IN')}
                   </span>
                 )}
               </div>
