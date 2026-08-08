@@ -200,7 +200,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.json({ success: true, data: adminBatchesStore, pagination: { page: 1, limit: 12, total: adminBatchesStore.length, totalPages: 1 } });
   }
 
-  if (route.startsWith('batches/') && req.method === 'GET') {
+  if (route.startsWith('batches/') && !route.includes('enroll-check') && req.method === 'GET') {
     const slug = route.replace('batches/', '');
     const found = adminBatchesStore.find(b => b.slug === slug || b.id === slug) || adminBatchesStore[0];
     return res.json({ success: true, data: found });
