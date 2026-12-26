@@ -386,9 +386,17 @@ const LiveClassesPage: React.FC = () => {
                     <button onClick={() => setSelectedClass(cls)} className="btn-primary" style={{ width: '100%', justifyContent: 'center', background: '#EF4444', padding: '10px' }}>
                       <Zap size={16} /> Join Live Classroom
                     </button>
-                  ) : cls.recording_url ? (
+                  ) : cls.status === 'completed' && cls.recording_url ? (
                     <button onClick={() => setSelectedRecording({ title: cls.title, video_url: cls.recording_url, subject_name: cls.subject_name, is_drive_recording: true })} className="btn-primary" style={{ width: '100%', justifyContent: 'center', background: '#10B981', padding: '10px' }}>
                       <Play size={16} /> Watch Drive Recording
+                    </button>
+                  ) : cls.status === 'completed' ? (
+                    <button
+                      onClick={() => setSelectedClass(cls)}
+                      className="btn-secondary"
+                      style={{ width: '100%', justifyContent: 'center', padding: '10px', opacity: 0.75 }}
+                    >
+                      <CheckCircle size={14} /> Class Ended • Recording Pending
                     </button>
                   ) : (
                     <button
