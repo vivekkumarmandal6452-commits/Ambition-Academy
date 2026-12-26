@@ -94,6 +94,19 @@ const LiveClassesPage: React.FC = () => {
   useEffect(() => {
     document.title = 'Live Classes & Recordings | Ambition Academy';
     loadAll();
+    // Auto-sync live class status every 8s (PW-style): instant unlock when Admin clicks "Go Live Now"
+    const poll = window.setInterval(() => {
+      classService.getAll().then(res => {
+        const list = res.data || [];
+        setClasses(list);
+        setSelectedClass(prev => {
+          if (!prev) return null;
+          const fresh = list.find((c: LiveClass) => c.id === prev.id);
+          return fresh || prev;
+        });
+      }).catch(() => {});
+    }, 8000);
+    return () => window.clearInterval(poll);
   }, []);
 
   // Auto-open specific class immediately via SPA query param (?classId=...) — ZERO reload!
@@ -371,15 +384,19 @@ const LiveClassesPage: React.FC = () => {
                   </div>
                   {cls.status === 'live' ? (
                     <button onClick={() => setSelectedClass(cls)} className="btn-primary" style={{ width: '100%', justifyContent: 'center', background: '#EF4444', padding: '10px' }}>
-                      <Zap size={16} /> Join Classroom &amp; Poll
+                      <Zap size={16} /> Join Live Classroom
                     </button>
                   ) : cls.recording_url ? (
                     <button onClick={() => setSelectedRecording({ title: cls.title, video_url: cls.recording_url, subject_name: cls.subject_name, is_drive_recording: true })} className="btn-primary" style={{ width: '100%', justifyContent: 'center', background: '#10B981', padding: '10px' }}>
                       <Play size={16} /> Watch Drive Recording
                     </button>
                   ) : (
-                    <button onClick={() => toast.success(`Reminder set for ${cls.title}`)} className="btn-secondary" style={{ width: '100%', justifyContent: 'center', padding: '10px' }}>
-                      <Clock size={14} /> Set Reminder
+                    <button
+                      onClick={() => setSelectedClass(cls)}
+                      className="btn-secondary"
+                      style={{ width: '100%', justifyContent: 'center', padding: '10px', opacity: 0.9 }}
+                    >
+                      <Clock size={14} /> Waiting for Host to Go Live
                     </button>
                   )}
                 </div>
@@ -434,7 +451,9 @@ const LiveClassesPage: React.FC = () => {
           <div style={{ position: 'fixed', inset: 0, zIndex: 1000, background: '#05050A', display: 'flex', flexDirection: 'column', padding: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 12, borderBottom: '1px solid rgba(255,255,255,0.1)', marginBottom: 12, gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                <span className="badge badge-live">● LIVE</span>
+                <span className={`badge badge-${selectedClass.status === 'live' ? 'live' : selectedClass.status === 'completed' ? 'success' : 'warning'}`}>
+                  {selectedClass.status === 'live' ? '● LIVE' : selectedClass.status === 'completed' ? 'ENDED' : 'WAITING ROOM'}
+                </span>
                 <div style={{ minWidth: 0 }}>
                   <h3 style={{ color: 'white', fontWeight: 800, fontSize: '1.05rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{selectedClass.title}</h3>
                   <p style={{ color: '#94A3B8', fontSize: 12 }}>{selectedClass.batch_name} • {selectedClass.instructor_name || 'Ambition Faculty'} • {selectedClass.quality || '1080p'} HD</p>
@@ -467,9 +486,41 @@ const LiveClassesPage: React.FC = () => {
             </div>
 
             <div style={{ flex: 1, display: 'grid', gridTemplateColumns: theaterMode ? '1fr' : 'minmax(0, 1fr) 360px', gap: 14, minHeight: 0 }} className="classroom-grid">
-              {/* Video / Jitsi Stage */}
+              {/* Video / Jitsi Stage — STRICT PW RULE: Locked until Admin sets status='live'! */}
               <div style={{ background: '#000', borderRadius: 16, overflow: 'hidden', border: '1px solid rgba(255,255,255,0.1)', minHeight: 340, display: 'flex', flexDirection: 'column' }}>
-                {canEmbedInIframe(selectedClass.meeting_url) ? (
+                {selectedClass.status !== 'live' ? (
+                  <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 36, textAlign: 'center', background: 'linear-gradient(135deg, #0F172A 0%, #1E1B4B 100%)' }}>
+                    <div style={{ width: 72, height: 72, borderRadius: '50%', background: selectedClass.status === 'completed' ? 'rgba(16,185,129,0.2)' : 'rgba(124,58,237,0.2)', border: `1px solid ${selectedClass.status === 'completed' ? 'rgba(16,185,129,0.4)' : 'rgba(124,58,237,0.4)'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
+                      {selectedClass.status === 'completed' ? <CheckCircle size={32} color="#10B981" /> : <Clock size={32} color="#A78BFA" />}
+                    </div>
+                    <span className={`badge badge-${selectedClass.status === 'completed' ? 'success' : 'warning'}`} style={{ marginBottom: 12 }}>
+                      {selectedClass.status === 'completed' ? 'CLASS ENDED' : 'WAITING ROOM • NOT LIVE YET'}
+                    </span>
+                    <h3 style={{ color: 'white', fontWeight: 900, fontSize: '1.3rem', marginBottom: 8 }}>
+                      {selectedClass.status === 'completed'
+                        ? 'This Live Class Has Ended'
+                        : 'Faculty Has Not Started the Live Class Yet'}
+                    </h3>
+                    <p style={{ color: '#94A3B8', fontSize: 13, maxWidth: 460, lineHeight: 1.7, marginBottom: 18 }}>
+                      {selectedClass.status === 'completed'
+                        ? 'Recording will appear in the Recorded Lectures Vault once uploaded to Google Drive.'
+                        : 'Like Physics Wallah, you cannot enter or watch until Admin clicks "Go Live Now". Keep this screen open — it unlocks automatically within seconds!'}
+                    </p>
+                    {selectedClass.status === 'scheduled' && <LiveCountdown targetDate={selectedClass.scheduled_at} />}
+                    {selectedClass.status === 'completed' && selectedClass.recording_url && (
+                      <button
+                        onClick={() => {
+                          setSelectedRecording({ title: selectedClass.title, video_url: selectedClass.recording_url, subject_name: selectedClass.subject_name, is_drive_recording: true });
+                          closeClassroom();
+                        }}
+                        className="btn-primary"
+                        style={{ background: '#10B981', marginTop: 12 }}
+                      >
+                        <Play size={16} fill="white" /> Watch Recording
+                      </button>
+                    )}
+                  </div>
+                ) : canEmbedInIframe(selectedClass.meeting_url) ? (
                   <>
                     <iframe
                       src={getEmbedVideoUrl(selectedClass.meeting_url, {

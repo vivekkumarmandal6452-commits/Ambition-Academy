@@ -1,40 +1,32 @@
 import api from './api';
 import { Batch, Category } from '../types';
 
+// Purge legacy demo/stale localStorage keys so users ONLY ever see real server data
+export const purgeLegacyLocalCaches = () => {
+  try {
+    ['ambition_custom_classes', 'ambition_custom_batches', 'ambition_custom_tests', 'ambition_my_enrollments', 'ambition_accounts'].forEach(k => {
+      localStorage.removeItem(k);
+    });
+  } catch {}
+};
+
 export const batchService = {
   getAll: async (params?: { page?: number; limit?: number; category?: string; search?: string; level?: string }) => {
     try {
       const { data } = await api.get('/api/batches', { params });
-      let list = data.data || [];
-      try {
-        const custom = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-        if (Array.isArray(custom) && custom.length > 0) {
-          list = [...custom, ...list.filter((b: any) => !custom.some((c: any) => c.id === b.id))];
-        }
-      } catch {}
+      const list = Array.isArray(data.data) ? data.data : [];
       return { success: true, data: list, pagination: data.pagination || { total: list.length, page: 1, limit: 12, totalPages: 1 } };
     } catch {
-      const custom = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-      return { success: true, data: custom, pagination: { total: custom.length, page: 1, limit: 12, totalPages: 1 } };
+      return { success: true, data: [], pagination: { total: 0, page: 1, limit: 12, totalPages: 1 } };
     }
   },
 
   getBySlug: async (slug: string) => {
-    try {
-      const custom = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-      const foundCustom = custom.find((b: any) => b.slug === slug || b.id === slug);
-      if (foundCustom) return foundCustom as Batch;
-    } catch {}
     const { data } = await api.get(`/api/batches/${slug}`);
     return data.data as Batch;
   },
 
   getById: async (id: string) => {
-    try {
-      const custom = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-      const foundCustom = custom.find((b: any) => b.id === id);
-      if (foundCustom) return foundCustom as Batch;
-    } catch {}
     const { data } = await api.get(`/api/batches/${id}`);
     return data.data as Batch;
   },
@@ -44,59 +36,24 @@ export const batchService = {
       const { data } = await api.get(`/api/batches/${id}/enroll-check`);
       return data.data as { enrolled: boolean; enrollment: { id: string; status: string } | null };
     } catch {
-      return { enrolled: true, enrollment: { id: 'enr_local', status: 'active' } };
+      return { enrolled: false, enrollment: null };
     }
   },
 };
 
 export const enrollmentService = {
   getMyEnrollments: async () => {
-    let serverEnrollments: any[] = [];
     try {
       const { data } = await api.get('/api/enrollments/me');
-      if (data.success && Array.isArray(data.data)) {
-        serverEnrollments = data.data;
-      }
-    } catch {}
-
-    let userEnrollments: any[] = [];
-    try {
-      userEnrollments = JSON.parse(localStorage.getItem('ambition_my_enrollments') || '[]');
-    } catch {}
-
-    const combined = [...serverEnrollments, ...userEnrollments];
-    const unique = combined.filter((enr: any, index: number, self: any[]) =>
-      index === self.findIndex((t: any) => (t.batch_id && t.batch_id === enr.batch_id) || t.id === enr.id)
-    );
-
-    return unique;
+      return Array.isArray(data.data) ? data.data : [];
+    } catch {
+      return [];
+    }
   },
 
   enroll: async (batchId: string, payload?: { payment_confirmed?: boolean; payment_method?: string }) => {
-    let resultData: any = null;
-    try {
-      const { data } = await api.post('/api/enrollments', { batch_id: batchId, ...payload });
-      resultData = data;
-    } catch {}
-
-    try {
-      const batchObj = await batchService.getById(batchId);
-      const newEnrollment = resultData?.data || {
-        id: `enroll_${Date.now()}`,
-        student_id: 'current_user',
-        batch_id: batchId,
-        enrolled_at: new Date().toISOString(),
-        status: 'active',
-        batch: batchObj,
-        batches: batchObj,
-      };
-
-      const existing = JSON.parse(localStorage.getItem('ambition_my_enrollments') || '[]');
-      const filtered = existing.filter((e: any) => e.batch_id !== batchId);
-      localStorage.setItem('ambition_my_enrollments', JSON.stringify([newEnrollment, ...filtered]));
-    } catch {}
-
-    return resultData || { success: true, message: 'Enrolled successfully' };
+    const { data } = await api.post('/api/enrollments', { batch_id: batchId, ...payload });
+    return data;
   },
 };
 
@@ -135,29 +92,18 @@ export const progressService = {
 };
 
 export const classService = {
+  // STRICT: Always fetch live classes ONLY from server (zero stale localStorage fake classes!)
   getAll: async (params?: { batch_id?: string; status?: string; page?: number }) => {
     try {
       const { data } = await api.get('/api/classes', { params });
-      let list = data.data || [];
-      try {
-        const customClasses = JSON.parse(localStorage.getItem('ambition_custom_classes') || '[]');
-        if (Array.isArray(customClasses) && customClasses.length > 0) {
-          list = [...customClasses, ...list];
-        }
-      } catch {}
+      const list = Array.isArray(data.data) ? data.data : [];
       return { success: true, data: list };
     } catch {
-      const customClasses = JSON.parse(localStorage.getItem('ambition_custom_classes') || '[]');
-      return { success: true, data: customClasses };
+      return { success: true, data: [] };
     }
   },
 
   getById: async (id: string) => {
-    try {
-      const customClasses = JSON.parse(localStorage.getItem('ambition_custom_classes') || '[]');
-      const found = customClasses.find((c: any) => c.id === id);
-      if (found) return found;
-    } catch {}
     const { data } = await api.get(`/api/classes/${id}`);
     return data.data;
   },
@@ -167,17 +113,10 @@ export const testService = {
   getAll: async () => {
     try {
       const { data } = await api.get('/api/tests');
-      let list = data.data || [];
-      try {
-        const customTests = JSON.parse(localStorage.getItem('ambition_custom_tests') || '[]');
-        if (Array.isArray(customTests) && customTests.length > 0) {
-          list = [...customTests, ...list];
-        }
-      } catch {}
+      const list = Array.isArray(data.data) ? data.data : [];
       return { success: true, data: list };
     } catch {
-      const customTests = JSON.parse(localStorage.getItem('ambition_custom_tests') || '[]');
-      return { success: true, data: customTests };
+      return { success: true, data: [] };
     }
   },
 
@@ -221,14 +160,12 @@ export const doubtService = {
     description: string;
     batch_id?: string;
     subject_id?: string;
+    subject_name?: string;
+    batch_name?: string;
     image_url?: string;
   }) => {
-    try {
-      const { data } = await api.post('/api/doubts', payload);
-      return data.data;
-    } catch {
-      return { id: `doubt_${Date.now()}`, ...payload, status: 'open', created_at: new Date().toISOString() };
-    }
+    const { data } = await api.post('/api/doubts', payload);
+    return data.data;
   },
 };
 
@@ -238,7 +175,7 @@ export const notificationService = {
       const { data } = await api.get('/api/notifications');
       return data.data;
     } catch {
-      return [];
+      return { notifications: [], unread_count: 0 };
     }
   },
 
@@ -252,8 +189,8 @@ export const notificationService = {
 
   getAnnouncements: async (batchId?: string) => {
     try {
-      const { data } = await api.get('/api/notifications/announcements', { params: { batch_id: batchId } });
-      return data.data;
+      const { data } = await api.get('/api/content/announcements', { params: { batch_id: batchId } });
+      return data.data || [];
     } catch {
       return [];
     }
@@ -295,21 +232,13 @@ export const adminService = {
   },
 
   getStudentDetail: async (studentId: string) => {
-    try {
-      const { data } = await api.get(`/api/admin/students/${studentId}`);
-      return data.data;
-    } catch {
-      return { id: studentId, name: 'Student', email: 'student@gmail.com', role: 'student' };
-    }
+    const { data } = await api.get(`/api/admin/students/${studentId}`);
+    return data.data;
   },
 
   updateUser: async (id: string, payload: { role?: string; is_active?: boolean }) => {
-    try {
-      const { data } = await api.put(`/api/admin/users/${id}`, payload);
-      return data.data;
-    } catch {
-      return { id, ...payload };
-    }
+    const { data } = await api.put(`/api/admin/users/${id}`, payload);
+    return data.data;
   },
 
   getCategories: async () => {
@@ -318,9 +247,9 @@ export const adminService = {
       return data.data as Category[];
     } catch {
       return [
-        { id: 'cat_1', name: 'School', slug: 'school' },
-        { id: 'cat_2', name: 'Engineering', slug: 'engineering' },
-        { id: 'cat_3', name: 'Medical', slug: 'medical' }
+        { id: 'cat_jee', name: 'JEE', slug: 'jee' },
+        { id: 'cat_neet', name: 'NEET', slug: 'neet' },
+        { id: 'cat_foundation', name: 'Foundation', slug: 'foundation' },
       ] as Category[];
     }
   },
@@ -328,92 +257,31 @@ export const adminService = {
   getBatches: async (params?: { page?: number }) => {
     try {
       const { data } = await api.get('/api/admin/batches', { params });
-      let list = data.data || [];
-      try {
-        const custom = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-        if (Array.isArray(custom) && custom.length > 0) {
-          list = [...custom, ...list.filter((b: any) => !custom.some((c: any) => c.id === b.id))];
-        }
-      } catch {}
-      return { success: true, data: list, pagination: { page: 1, limit: 50, total: list.length, totalPages: 1 } };
+      const list = Array.isArray(data.data) ? data.data : [];
+      return { success: true, data: list, pagination: data.pagination || { page: 1, limit: 50, total: list.length, totalPages: 1 } };
     } catch {
-      const custom = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-      return { success: true, data: custom, pagination: { page: 1, limit: 50, total: custom.length, totalPages: 1 } };
+      return { success: true, data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 1 } };
     }
   },
 
   createBatch: async (payload: Partial<Batch>) => {
-    let createdItem: any = null;
-    try {
-      const { data } = await api.post('/api/admin/batches', payload);
-      createdItem = data.data;
-    } catch {}
-
-    if (!createdItem || typeof createdItem !== 'object' || !createdItem.title) {
-      const title = payload.title || (payload as any).name || 'New Batch';
-      createdItem = {
-        id: `batch_${Date.now()}`,
-        title,
-        name: title,
-        slug: payload.slug || title.toLowerCase().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-'),
-        description: payload.description || '',
-        target_exam: payload.target_exam || 'Class 10th',
-        level: payload.level || 'beginner',
-        language: payload.language || 'Hindi + English',
-        price: Number(payload.price) || 0,
-        original_price: Number(payload.original_price) || 0,
-        status: payload.status || 'active',
-        is_active: true,
-        is_featured: !!payload.is_featured,
-        category_id: payload.category_id || 'cat_1',
-        students_count: 0,
-        rating: 5.0,
-        created_at: new Date().toISOString(),
-      };
-    }
-
-    // Persist in local storage so student panel immediately sees the new batch!
-    try {
-      const existing = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-      localStorage.setItem('ambition_custom_batches', JSON.stringify([createdItem, ...existing]));
-    } catch {}
-
-    return createdItem;
+    const { data } = await api.post('/api/admin/batches', payload);
+    return data.data;
   },
 
   updateBatch: async (id: string, payload: Partial<Batch>) => {
-    let updatedItem: any = null;
-    try {
-      const { data } = await api.put(`/api/admin/batches/${id}`, payload);
-      updatedItem = data.data;
-    } catch {}
-
-    if (!updatedItem || typeof updatedItem !== 'object') {
-      updatedItem = { id, ...payload };
-    }
-
-    try {
-      const existing = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-      const updatedList = existing.map((b: any) => b.id === id ? { ...b, ...updatedItem } : b);
-      localStorage.setItem('ambition_custom_batches', JSON.stringify(updatedList));
-    } catch {}
-
-    return updatedItem;
+    const { data } = await api.put(`/api/admin/batches/${id}`, payload);
+    return data.data;
   },
 
   deleteBatch: async (id: string) => {
-    try { await api.delete(`/api/admin/batches/${id}`); } catch {}
-    try {
-      const existing = JSON.parse(localStorage.getItem('ambition_custom_batches') || '[]');
-      const filtered = existing.filter((b: any) => b.id !== id);
-      localStorage.setItem('ambition_custom_batches', JSON.stringify(filtered));
-    } catch {}
+    await api.delete(`/api/admin/batches/${id}`);
   },
 
   getSubjects: async (batchId?: string) => {
     try {
       const { data } = await api.get('/api/admin/subjects', { params: { batch_id: batchId } });
-      return data.data;
+      return data.data || [];
     } catch {
       return [];
     }
@@ -421,18 +289,18 @@ export const adminService = {
 
   createSubject: async (payload: { batch_id: string; name: string; color?: string; icon?: string; order_index?: number }) => {
     const { data } = await api.post('/api/admin/subjects', payload);
-    return data.data || { id: `subj_${Date.now()}`, ...payload };
+    return data.data;
   },
 
   createChapter: async (payload: { subject_id: string; title: string; order_index?: number }) => {
     const { data } = await api.post('/api/admin/chapters', payload);
-    return data.data || { id: `chap_${Date.now()}`, ...payload };
+    return data.data;
   },
 
   getLectures: async (chapterId?: string) => {
     try {
       const { data } = await api.get('/api/admin/lectures', { params: { chapter_id: chapterId } });
-      return data.data;
+      return data.data || [];
     } catch {
       return [];
     }
@@ -440,59 +308,31 @@ export const adminService = {
 
   createLecture: async (payload: object) => {
     const { data } = await api.post('/api/admin/lectures', payload);
-    return data.data || { id: `lec_${Date.now()}`, ...payload };
+    return data.data;
   },
 
   updateLecture: async (id: string, payload: object) => {
     const { data } = await api.put(`/api/admin/lectures/${id}`, payload);
-    return data.data || { id, ...payload };
+    return data.data;
   },
 
   deleteLecture: async (id: string) => {
-    try { await api.delete(`/api/admin/lectures/${id}`); } catch {}
+    await api.delete(`/api/admin/lectures/${id}`);
   },
 
   createClass: async (payload: object) => {
-    let created: any = null;
-    try {
-      const { data } = await api.post('/api/admin/classes', payload);
-      created = data.data;
-    } catch {}
-
-    if (!created) {
-      created = { id: `class_${Date.now()}`, status: 'upcoming', scheduled_at: new Date().toISOString(), ...payload };
-    }
-
-    try {
-      const existing = JSON.parse(localStorage.getItem('ambition_custom_classes') || '[]');
-      localStorage.setItem('ambition_custom_classes', JSON.stringify([created, ...existing]));
-    } catch {}
-
-    return created;
+    const { data } = await api.post('/api/admin/classes', payload);
+    return data.data;
   },
 
   createTest: async (payload: object) => {
-    let created: any = null;
-    try {
-      const { data } = await api.post('/api/admin/tests', payload);
-      created = data.data;
-    } catch {}
-
-    if (!created) {
-      created = { id: `test_${Date.now()}`, is_active: true, ...payload };
-    }
-
-    try {
-      const existing = JSON.parse(localStorage.getItem('ambition_custom_tests') || '[]');
-      localStorage.setItem('ambition_custom_tests', JSON.stringify([created, ...existing]));
-    } catch {}
-
-    return created;
+    const { data } = await api.post('/api/admin/tests', payload);
+    return data.data;
   },
 
   createAnnouncement: async (payload: { title: string; content: string; type: string; batch_id?: string }) => {
     const { data } = await api.post('/api/admin/announcements', payload);
-    return data.data || { id: `ann_${Date.now()}`, ...payload };
+    return data.data;
   },
 
   getDoubts: async (params?: { status?: string; page?: number }) => {
@@ -507,7 +347,7 @@ export const adminService = {
   getStudyMaterials: async () => {
     try {
       const { data } = await api.get('/api/admin/study-materials');
-      return data.data;
+      return data.data || [];
     } catch {
       return [];
     }
@@ -515,6 +355,6 @@ export const adminService = {
 
   createStudyMaterial: async (payload: object) => {
     const { data } = await api.post('/api/admin/study-materials', payload);
-    return data.data || { id: `mat_${Date.now()}`, ...payload };
+    return data.data;
   },
 };

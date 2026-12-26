@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -6,6 +6,7 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { Spinner } from './components/ui';
 import StudentSidebar from './components/layout/StudentSidebar';
 import ErrorBoundary from './components/common/ErrorBoundary';
+import { purgeLegacyLocalCaches } from './services';
 
 // Public Pages
 const LandingPage = React.lazy(() => import('./pages/public/LandingPage'));
@@ -171,7 +172,12 @@ const AppRoutes: React.FC = () => {
   );
 };
 
-const App: React.FC = () => (
+const App: React.FC = () => {
+  useEffect(() => {
+    purgeLegacyLocalCaches();
+  }, []);
+
+  return (
   <ErrorBoundary>
     <ThemeProvider>
       <AuthProvider>
@@ -196,6 +202,7 @@ const App: React.FC = () => (
       </AuthProvider>
     </ThemeProvider>
   </ErrorBoundary>
-);
+  );
+};
 
 export default App;
