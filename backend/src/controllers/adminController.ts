@@ -2,52 +2,61 @@ import { Request, Response } from 'express';
 import { supabaseAdmin } from '../config/supabase';
 import { sendSuccess, sendError, sendPaginated, getPagination } from '../utils/response';
 import { batchStore } from '../store/batchStore';
+import { classStore } from '../store/classStore';
 import { notesStore } from '../store/notesStore';
 import { enrollmentStore } from '../store/enrollmentStore';
+import { contentStore } from '../store/contentStore';
+import { userStore } from '../store/userStore';
 import { aiStore } from '../ai/ai.store';
+import { getDriveAuthStatus, toDrivePreviewUrl, extractDriveFileId } from '../utils/drive';
+
+const isSupabaseReady = () =>
+  Boolean(process.env.SUPABASE_URL) &&
+  Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY) &&
+  !process.env.SUPABASE_SERVICE_ROLE_KEY!.includes('your-supabase');
 
 // ──────────────── DASHBOARD ────────────────
 export const getAdminDashboard = async (req: Request, res: Response) => {
   try {
-    const results = await Promise.allSettled([
-      supabaseAdmin.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'student'),
-      supabaseAdmin.from('batches').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('lectures').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('enrollments').select('*', { count: 'exact', head: true }),
-      supabaseAdmin.from('live_classes').select('*', { count: 'exact', head: true }).eq('status', 'live'),
-      supabaseAdmin.from('profiles').select('id, name, email, created_at').eq('role', 'student').order('created_at', { ascending: false }).limit(5),
-      supabaseAdmin.from('live_classes').select('*, batches(title)').in('status', ['scheduled', 'live']).order('scheduled_at').limit(5),
-    ]);
+    let dbStudents = 0, dbBatches = 0, dbLectures = 0, dbEnrollments = 0;
+    let dbRecentStudents: any[] = [];
+    let dbRevenue = 0;
 
-    const getValue = (res: PromiseSettledResult<any>, defaultVal: any) =>
-      res.status === 'fulfilled' ? res.value : defaultVal;
+    if (isSupabaseReady()) {
+      const results = await Promise.allSettled([
+        supabaseAdmin.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'student'),
+        supabaseAdmin.from('batches').select('*', { count: 'exact', head: true }),
+        supabaseAdmin.from('lectures').select('*', { count: 'exact', head: true }),
+        supabaseAdmin.from('enrollments').select('*', { count: 'exact', head: true }),
+        supabaseAdmin.from('profiles').select('id, name, email, created_at').eq('role', 'student').order('created_at', { ascending: false }).limit(5),
+        supabaseAdmin.from('enrollments').select('amount_paid').eq('payment_status', 'paid').eq('status', 'active'),
+      ]);
+      const getValue = (r: PromiseSettledResult<any>, d: any) => (r.status === 'fulfilled' ? r.value : d);
+      dbStudents = getValue(results[0], { count: 0 }).count || 0;
+      dbBatches = getValue(results[1], { count: 0 }).count || 0;
+      dbLectures = getValue(results[2], { count: 0 }).count || 0;
+      dbEnrollments = getValue(results[3], { count: 0 }).count || 0;
+      dbRecentStudents = getValue(results[4], { data: [] }).data || [];
+      const paidEnrollments = getValue(results[5], { data: [] }).data || [];
+      dbRevenue = paidEnrollments.reduce((s: number, e: any) => s + (e.amount_paid || 0), 0);
+    }
 
-    const totalStudents = getValue(results[0], { count: 0 }).count || 0;
-    const totalBatches = getValue(results[1], { count: 0 }).count || 0;
-    const totalLectures = getValue(results[2], { count: 0 }).count || 0;
-    const totalEnrollments = getValue(results[3], { count: 0 }).count || 0;
-    const liveClasses = getValue(results[4], { count: 0 }).count || 0;
-    const recentStudents = getValue(results[5], { data: [] }).data || [];
-    const upcomingClasses = getValue(results[6], { data: [] }).data || [];
+    const totalStudents = Math.max(dbStudents, userStore.countByRole('student'));
+    const totalBatches = Math.max(dbBatches, batchStore.getAll().length);
+    const totalLectures = Math.max(dbLectures, contentStore.getLectures().length);
+    const totalEnrollments = Math.max(dbEnrollments, enrollmentStore.getAll().length);
+    const allClasses = classStore.getAll();
+    const liveClasses = allClasses.filter(c => c.status === 'live').length;
+    const recentStudents = dbRecentStudents.length > 0 ? dbRecentStudents : userStore.getAll({ role: 'student' }).slice(0, 6);
+    const upcomingClasses = allClasses.filter(c => c.status === 'live' || c.status === 'scheduled').slice(0, 6);
+    const recentRecordings = contentStore.getLectures().slice(0, 4);
+    const pendingDoubts = contentStore.getDoubts({ status: 'pending' }).length;
+    const totalNotes = notesStore.getAll().length;
+    const driveStatus = getDriveAuthStatus();
 
-    // Real revenue from enrollment store
     const localRevenue = enrollmentStore.getRevenue();
     const recentPurchases = enrollmentStore.getRecentPurchases(5);
     const aiTestStats = aiStore.getTestAttemptStats();
-
-    // Try to also get revenue from Supabase
-    let dbRevenue = 0;
-    try {
-      const { data: paidEnrollments } = await supabaseAdmin
-        .from('enrollments')
-        .select('amount_paid')
-        .eq('payment_status', 'paid')
-        .eq('status', 'active');
-      if (paidEnrollments) {
-        dbRevenue = paidEnrollments.reduce((s: number, e: any) => s + (e.amount_paid || 0), 0);
-      }
-    } catch {}
-
     const totalRevenue = Math.max(localRevenue, dbRevenue);
 
     sendSuccess(res, {
@@ -60,10 +69,15 @@ export const getAdminDashboard = async (req: Request, res: Response) => {
         total_revenue: totalRevenue,
         ai_tests_total: aiTestStats.total,
         ai_tests_completed: aiTestStats.completed,
+        pending_doubts: pendingDoubts,
+        total_notes: totalNotes,
+        total_dpps: contentStore.getDpps().length,
       },
       recent_students: recentStudents,
       upcoming_classes: upcomingClasses,
+      recent_recordings: recentRecordings,
       recent_purchases: recentPurchases,
+      drive_status: driveStatus,
     });
   } catch {
     sendError(res, 'Failed to fetch dashboard data', 500);
@@ -255,42 +269,66 @@ export const getUsers = async (req: Request, res: Response) => {
     const { page, limit, offset } = getPagination(req.query.page as string, req.query.limit as string);
     const { role, search } = req.query;
 
-    let query = supabaseAdmin
-      .from('profiles')
-      .select('*', { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1);
+    const localUsers = userStore.getAll({
+      role: role as string | undefined,
+      search: search as string | undefined,
+    });
 
-    if (role) query = query.eq('role', role);
-    if (search) query = query.ilike('name', `%${search}%`);
+    let dbUsers: any[] = [];
+    if (isSupabaseReady()) {
+      let query = supabaseAdmin
+        .from('profiles')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (role) query = query.eq('role', role);
+      if (search) query = query.ilike('name', `%${search}%`);
+      const { data } = await query;
+      if (data) dbUsers = data;
+    }
 
-    const { data, error, count } = await query;
-    if (error) { sendPaginated(res, [], page, limit, 0); return; }
-
-    sendPaginated(res, data || [], page, limit, count || 0);
+    const dbEmails = new Set(dbUsers.map(u => (u.email || '').toLowerCase()));
+    const combined = [...dbUsers, ...localUsers.filter(u => !dbEmails.has(u.email.toLowerCase()))];
+    sendPaginated(res, combined.slice(offset, offset + limit), page, limit, combined.length);
   } catch {
-    sendPaginated(res, [], 1, 10, 0);
+    const fallback = userStore.getAll();
+    sendPaginated(res, fallback, 1, 20, fallback.length);
   }
 };
 
 export const updateUserRole = async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const { role, is_active } = req.body;
 
-    const { data, error } = await supabaseAdmin
-      .from('profiles')
-      .update({ role, is_active, updated_at: new Date().toISOString() })
-      .eq('id', id)
-      .select()
-      .single();
+    const localUpdated = userStore.update(id, {
+      ...(role !== undefined ? { role } : {}),
+      ...(is_active !== undefined ? { is_active } : {}),
+    });
 
-    if (error) { sendError(res, error.message); return; }
+    if (isSupabaseReady()) {
+      const { data } = await supabaseAdmin
+        .from('profiles')
+        .update({ role, is_active, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select()
+        .single();
+      if (data) { sendSuccess(res, data, 'User updated'); return; }
+    }
 
-    sendSuccess(res, data, 'User updated');
+    if (localUpdated) { sendSuccess(res, localUpdated, 'User updated'); return; }
+    sendSuccess(res, { id, role, is_active }, 'User updated');
   } catch {
     sendError(res, 'Failed to update user', 500);
   }
+};
+
+export const adminDeleteUser = async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  userStore.delete(id);
+  if (isSupabaseReady()) {
+    try { await supabaseAdmin.from('profiles').delete().eq('id', id); } catch {}
+  }
+  sendSuccess(res, null, 'User removed');
 };
 
 // ──────────────── BATCHES ────────────────
@@ -378,126 +416,76 @@ export const adminDeleteBatch = async (req: Request, res: Response) => {
 
 // ──────────────── SUBJECTS ────────────────
 export const adminGetSubjects = async (req: Request, res: Response) => {
-  try {
-    const { batch_id } = req.query;
-
-    let query = supabaseAdmin
-      .from('subjects')
-      .select('*, chapters(id, title, order_index, lectures(count))')
-      .order('order_index');
-
-    if (batch_id) query = query.eq('batch_id', batch_id);
-
-    const { data, error } = await query;
-    if (error) { sendError(res, error.message); return; }
-
-    sendSuccess(res, data || []);
-  } catch {
-    sendError(res, 'Failed to fetch subjects', 500);
-  }
+  const { batch_id } = req.query;
+  sendSuccess(res, contentStore.getSubjects(batch_id as string | undefined));
 };
 
 export const adminCreateSubject = async (req: Request, res: Response) => {
-  try {
-    const body = req.body;
-    const slug = body.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const { batch_id, batch_name, name, color, order_index } = req.body;
+  if (!name) { sendError(res, 'Subject name is required', 400); return; }
+  const created = contentStore.addSubject({ batch_id, batch_name, name, color, order_index });
+  sendSuccess(res, created, 'Subject created', 201);
+};
 
-    const { data, error } = await supabaseAdmin
-      .from('subjects')
-      .insert({ ...body, slug })
-      .select()
-      .single();
-
-    if (error) { sendError(res, error.message); return; }
-
-    sendSuccess(res, data, 'Subject created', 201);
-  } catch {
-    sendError(res, 'Failed to create subject', 500);
-  }
+export const adminDeleteSubject = async (req: Request, res: Response) => {
+  contentStore.deleteSubject(String(req.params.id));
+  sendSuccess(res, null, 'Subject deleted');
 };
 
 // ──────────────── CHAPTERS ────────────────
 export const adminCreateChapter = async (req: Request, res: Response) => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('chapters')
-      .insert(req.body)
-      .select()
-      .single();
+  const { subject_id, title } = req.body;
+  if (!subject_id || !title) { sendError(res, 'subject_id and title are required', 400); return; }
+  const updated = contentStore.addChapter(subject_id, title);
+  if (!updated) { sendError(res, 'Subject not found', 404); return; }
+  sendSuccess(res, updated, 'Chapter added', 201);
+};
 
-    if (error) { sendError(res, error.message); return; }
-
-    sendSuccess(res, data, 'Chapter created', 201);
-  } catch {
-    sendError(res, 'Failed to create chapter', 500);
-  }
+export const adminDeleteChapter = async (req: Request, res: Response) => {
+  contentStore.deleteChapter(String(req.params.subjectId), String(req.params.chapterId));
+  sendSuccess(res, null, 'Chapter deleted');
 };
 
 // ──────────────── LECTURES ────────────────
 export const adminGetLectures = async (req: Request, res: Response) => {
-  try {
-    const { chapter_id } = req.query;
-
-    let query = supabaseAdmin
-      .from('lectures')
-      .select('*')
-      .order('order_index');
-
-    if (chapter_id) query = query.eq('chapter_id', chapter_id);
-
-    const { data, error } = await query;
-    if (error) { sendError(res, error.message); return; }
-
-    sendSuccess(res, data || []);
-  } catch {
-    sendError(res, 'Failed to fetch lectures', 500);
-  }
+  const { batch_id, subject_name } = req.query;
+  sendSuccess(res, contentStore.getLectures({
+    batch_id: batch_id as string | undefined,
+    subject_name: subject_name as string | undefined,
+  }));
 };
 
 export const adminCreateLecture = async (req: Request, res: Response) => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('lectures')
-      .insert(req.body)
-      .select()
-      .single();
-
-    if (error) { sendError(res, error.message); return; }
-
-    sendSuccess(res, data, 'Lecture created', 201);
-  } catch {
-    sendError(res, 'Failed to create lecture', 500);
+  const body = req.body;
+  if (!body.title || !body.video_url) {
+    sendError(res, 'Title and video_url are required', 400);
+    return;
   }
+  const driveId = extractDriveFileId(body.video_url) || undefined;
+  const created = contentStore.addLecture({
+    ...body,
+    video_url: toDrivePreviewUrl(body.video_url),
+    drive_file_id: driveId,
+    is_drive_recording: Boolean(driveId || body.is_drive_recording),
+  });
+  sendSuccess(res, created, 'Lecture published!', 201);
 };
 
 export const adminUpdateLecture = async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-
-    const { data, error } = await supabaseAdmin
-      .from('lectures')
-      .update({ ...req.body, updated_at: new Date().toISOString() })
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) { sendError(res, error.message); return; }
-
-    sendSuccess(res, data, 'Lecture updated');
-  } catch {
-    sendError(res, 'Failed to update lecture', 500);
+  const id = String(req.params.id);
+  const updates = { ...req.body };
+  if (updates.video_url) {
+    updates.drive_file_id = extractDriveFileId(updates.video_url) || updates.drive_file_id;
+    updates.video_url = toDrivePreviewUrl(updates.video_url);
   }
+  const updated = contentStore.updateLecture(id, updates);
+  if (!updated) { sendError(res, 'Lecture not found', 404); return; }
+  sendSuccess(res, updated, 'Lecture updated');
 };
 
 export const adminDeleteLecture = async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const { error } = await supabaseAdmin.from('lectures').delete().eq('id', id);
-    if (error) { sendError(res, error.message); return; }
-    sendSuccess(res, null, 'Lecture deleted');
-  } catch {
-    sendError(res, 'Failed to delete lecture', 500);
-  }
+  contentStore.deleteLecture(String(req.params.id));
+  sendSuccess(res, null, 'Lecture deleted');
 };
 
 // ──────────────── LIVE CLASSES ────────────────
@@ -536,84 +524,82 @@ export const adminUpdateLiveClass = async (req: Request, res: Response) => {
   }
 };
 
-// ──────────────── TESTS ────────────────
+// ──────────────── TESTS & DPPs ────────────────
+export const adminGetTests = async (req: Request, res: Response) => {
+  const kind = req.query.kind as 'dpp' | 'test' | undefined;
+  sendSuccess(res, contentStore.getDpps(kind));
+};
+
 export const adminCreateTest = async (req: Request, res: Response) => {
-  try {
-    const { questions, ...testData } = req.body;
+  const body = req.body;
+  if (!body.title) { sendError(res, 'Title is required', 400); return; }
+  const created = contentStore.addDpp({
+    ...body,
+    kind: body.kind || 'dpp',
+  });
+  sendSuccess(res, created, `${created.kind === 'test' ? 'Test' : 'DPP'} created!`, 201);
+};
 
-    const { data: test, error: testError } = await supabaseAdmin
-      .from('tests')
-      .insert(testData)
-      .select()
-      .single();
-
-    if (testError) { sendError(res, testError.message); return; }
-
-    if (questions && questions.length > 0) {
-      for (let i = 0; i < questions.length; i++) {
-        const { options, ...qData } = questions[i];
-        const { data: question } = await supabaseAdmin
-          .from('test_questions')
-          .insert({ ...qData, test_id: test.id, order_index: i })
-          .select()
-          .single();
-
-        if (question && options) {
-          await supabaseAdmin.from('test_options').insert(
-            options.map((opt: {option_text: string, option_label: string, is_correct: boolean}) => ({ ...opt, question_id: question.id }))
-          );
-        }
-      }
-    }
-
-    sendSuccess(res, test, 'Test created', 201);
-  } catch {
-    sendError(res, 'Failed to create test', 500);
-  }
+export const adminDeleteTest = async (req: Request, res: Response) => {
+  contentStore.deleteDpp(String(req.params.id));
+  sendSuccess(res, null, 'Deleted');
 };
 
 // ──────────────── ANNOUNCEMENTS ────────────────
-export const adminCreateAnnouncement = async (req: Request, res: Response) => {
-  try {
-    const { data, error } = await supabaseAdmin
-      .from('announcements')
-      .insert({ ...req.body, published_by: req.user!.id })
-      .select()
-      .single();
-
-    if (error) { sendError(res, error.message); return; }
-
-    sendSuccess(res, data, 'Announcement published', 201);
-  } catch {
-    sendError(res, 'Failed to publish announcement', 500);
-  }
+export const adminGetAnnouncements = async (_req: Request, res: Response) => {
+  sendSuccess(res, contentStore.getAnnouncements());
 };
 
+export const adminCreateAnnouncement = async (req: Request, res: Response) => {
+  const { title, content, type, batch_id, batch_name, is_pinned } = req.body;
+  if (!title || !content) { sendError(res, 'Title and content are required', 400); return; }
+  const created = contentStore.addAnnouncement({
+    title,
+    content,
+    type: type || 'general',
+    batch_id,
+    batch_name,
+    is_pinned,
+    published_by: req.user?.name || 'Ambition Master Admin',
+  });
+  sendSuccess(res, created, 'Announcement published!', 201);
+};
+
+export const adminDeleteAnnouncement = async (req: Request, res: Response) => {
+  contentStore.deleteAnnouncement(String(req.params.id));
+  sendSuccess(res, null, 'Announcement deleted');
+};
+
+// ──────────────── DOUBTS ────────────────
 export const adminGetDoubts = async (req: Request, res: Response) => {
-  try {
-    const { page, limit, offset } = getPagination(req.query.page as string, req.query.limit as string);
-    const { status } = req.query;
+  const { page, limit } = getPagination(req.query.page as string, req.query.limit as string);
+  const { status } = req.query;
+  const doubts = contentStore.getDoubts({ status: status as string | undefined });
+  sendPaginated(res, doubts.slice(0, limit), page, limit, doubts.length);
+};
 
-    let query = supabaseAdmin
-      .from('doubts')
-      .select(`
-        *,
-        profiles!doubts_student_id_fkey(name, avatar_url),
-        subjects(name),
-        doubt_answers(id, answer_text, created_at)
-      `, { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1);
+export const adminUpdateDoubtStatus = async (req: Request, res: Response) => {
+  const updated = contentStore.updateDoubtStatus(String(req.params.id), req.body.status || 'resolved');
+  if (!updated) { sendError(res, 'Doubt not found', 404); return; }
+  sendSuccess(res, updated, 'Doubt status updated');
+};
 
-    if (status) query = query.eq('status', status);
+export const adminDeleteDoubt = async (req: Request, res: Response) => {
+  contentStore.deleteDoubt(String(req.params.id));
+  sendSuccess(res, null, 'Doubt deleted');
+};
 
-    const { data, error, count } = await query;
-    if (error) { sendError(res, error.message); return; }
+// ──────────────── SETTINGS ────────────────
+export const adminGetSettings = async (_req: Request, res: Response) => {
+  sendSuccess(res, {
+    ...contentStore.getSettings(),
+    drive_auth: getDriveAuthStatus(),
+  });
+};
 
-    sendPaginated(res, data || [], page, limit, count || 0);
-  } catch {
-    sendError(res, 'Failed to fetch doubts', 500);
-  }
+export const adminUpdateSettings = async (req: Request, res: Response) => {
+  const updated = contentStore.updateSettings(req.body || {});
+  sendSuccess(res, { ...updated, drive_auth: getDriveAuthStatus() }, 'Platform settings saved!');
 };
 
 export const adminGetStudyMaterials = async (req: Request, res: Response) => {

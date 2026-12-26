@@ -106,7 +106,7 @@ export const progressService = {
       const { data } = await api.get('/api/progress', { params: { batch_id: batchId } });
       return data.data;
     } catch {
-      return { completed_lectures: 5, total_lectures: 24, progress_percent: 21 };
+      return { completed_lectures: 0, total_lectures: 0, progress_percent: 0 };
     }
   },
 
@@ -186,35 +186,23 @@ export const testService = {
       const { data } = await api.get(`/api/tests/${id}`);
       return data.data;
     } catch {
-      return { id, title: 'Class 10 Physics Test', duration_minutes: 45, total_marks: 50, questions_count: 15 };
+      return null;
     }
   },
 
   start: async (id: string) => {
-    try {
-      const { data } = await api.post(`/api/tests/${id}/start`);
-      return data.data;
-    } catch {
-      return { attempt_id: `att_${Date.now()}` };
-    }
+    const { data } = await api.post(`/api/tests/${id}/start`);
+    return data.data;
   },
 
   submit: async (id: string, payload: { attempt_id: string; answers: { question_id: string; selected_option_id: string }[] }) => {
-    try {
-      const { data } = await api.post(`/api/tests/${id}/submit`, payload);
-      return data.data;
-    } catch {
-      return { attempt_id: payload.attempt_id, score: 45, total: 50, percentage: 90 };
-    }
+    const { data } = await api.post(`/api/tests/${id}/submit`, payload);
+    return data.data;
   },
 
   getResult: async (id: string) => {
-    try {
-      const { data } = await api.get(`/api/tests/${id}/result`);
-      return data.data;
-    } catch {
-      return { attempt_id: id, score: 45, total: 50, percentage: 90 };
-    }
+    const { data } = await api.get(`/api/tests/${id}/result`);
+    return data.data;
   },
 };
 
@@ -278,7 +266,22 @@ export const adminService = {
       const { data } = await api.get('/api/admin/dashboard');
       return data.data;
     } catch {
-      return { stats: { total_students: 1250, total_batches: 3, total_revenue: 45997, active_classes: 2 } };
+      return {
+        stats: {
+          total_students: 0,
+          total_batches: 0,
+          total_lectures: 0,
+          total_enrollments: 0,
+          live_classes: 0,
+          total_revenue: 0,
+          ai_tests_total: 0,
+          pending_doubts: 0,
+        },
+        recent_students: [],
+        upcoming_classes: [],
+        recent_recordings: [],
+        recent_purchases: [],
+      };
     }
   },
 

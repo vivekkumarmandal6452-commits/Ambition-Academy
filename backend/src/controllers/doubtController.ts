@@ -1,97 +1,101 @@
 import { Request, Response } from 'express';
 import { supabaseAdmin } from '../config/supabase';
 import { sendSuccess, sendError, sendPaginated, getPagination } from '../utils/response';
+import { contentStore } from '../store/contentStore';
 
-// GET /api/doubts
+// GET /api/doubts — students see their own doubts; admin sees all
 export const getDoubts = async (req: Request, res: Response) => {
   try {
-    const { page, limit, offset } = getPagination(req.query.page as string, req.query.limit as string);
+    const { page, limit } = getPagination(req.query.page as string, req.query.limit as string);
     const userId = req.user!.id;
+    const isAdmin = req.user!.role === 'admin';
     const { status } = req.query;
 
-    let query = supabaseAdmin
-      .from('doubts')
-      .select(`
-        *,
-        profiles!doubts_student_id_fkey(name, avatar_url),
-        subjects(name),
-        doubt_answers(id, answer_text, created_at, profiles(name, avatar_url))
-      `, { count: 'exact' })
-      .eq('student_id', userId)
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1);
+    const localDoubts = contentStore.getDoubts({
+      status: status as string | undefined,
+      student_id: isAdmin ? undefined : userId,
+    }).map(d => ({
+      ...d,
+      profiles: { name: d.student_name },
+      subjects: { name: d.subject_name || 'General' },
+      doubt_answers: d.answers.map(a => ({
+        id: a.id,
+        answer_text: a.answer_text,
+        created_at: a.created_at,
+        profiles: { name: a.answered_by },
+      })),
+    }));
 
-    if (status) query = query.eq('status', status);
-
-    const { data, error, count } = await query;
-    if (error || !data) {
-      sendPaginated(res, [], page, limit, 0);
-      return;
-    }
-
-    sendPaginated(res, data, page, limit, count || 0);
+    sendPaginated(res, localDoubts.slice(0, limit), page, limit, localDoubts.length);
   } catch {
     sendPaginated(res, [], 1, 10, 0);
   }
 };
 
-// POST /api/doubts
+// POST /api/doubts — student creates doubt
 export const createDoubt = async (req: Request, res: Response) => {
   try {
-    const userId = req.user!.id;
-    const { batch_id, subject_id, chapter_id, lecture_id, title, description, image_url } = req.body;
-
+    const { batch_name, subject_name, title, description, image_url } = req.body;
     if (!title || !description) {
-      sendError(res, 'Title and description are required');
+      sendError(res, 'Title and description are required', 400);
       return;
     }
 
-    const { data, error } = await supabaseAdmin
-      .from('doubts')
-      .insert({
-        student_id: userId,
-        batch_id,
-        subject_id,
-        chapter_id,
-        lecture_id,
-        title,
-        description,
-        image_url,
-        status: 'pending',
-      })
-      .select()
-      .single();
+    const created = contentStore.addDoubt({
+      student_id: req.user!.id,
+      student_name: req.user!.name || req.user!.email.split('@')[0],
+      student_email: req.user!.email,
+      batch_name: batch_name || 'General',
+      subject_name: subject_name || 'Physics',
+      title,
+      description,
+      image_url,
+    });
 
-    if (error) { sendError(res, error.message); return; }
+    try {
+      if (process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.SUPABASE_SERVICE_ROLE_KEY.includes('your-supabase')) {
+        await supabaseAdmin.from('doubts').insert({
+          student_id: req.user!.id,
+          title,
+          description,
+          image_url,
+          status: 'pending',
+        });
+      }
+    } catch {}
 
-    sendSuccess(res, data, 'Doubt submitted successfully', 201);
+    sendSuccess(res, {
+      ...created,
+      subjects: { name: created.subject_name },
+      doubt_answers: [],
+    }, 'Doubt submitted successfully!', 201);
   } catch {
     sendError(res, 'Failed to create doubt', 500);
   }
 };
 
-// POST /api/doubts/:id/answer — instructor/admin only
+// POST /api/doubts/:id/answer — admin/instructor only
 export const answerDoubt = async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = String(req.params.id);
     const { answer_text } = req.body;
-    const userId = req.user!.id;
+    if (!answer_text?.trim()) {
+      sendError(res, 'Answer text is required', 400);
+      return;
+    }
 
-    const { data, error } = await supabaseAdmin
-      .from('doubt_answers')
-      .insert({ doubt_id: id, answered_by: userId, answer_text })
-      .select()
-      .single();
+    const updated = contentStore.answerDoubt(
+      id,
+      String(answer_text).trim(),
+      req.user?.name || 'Ambition Faculty'
+    );
 
-    if (error) { sendError(res, error.message); return; }
+    if (!updated) {
+      sendError(res, 'Doubt not found', 404);
+      return;
+    }
 
-    // Update doubt status
-    await supabaseAdmin
-      .from('doubts')
-      .update({ status: 'answered', updated_at: new Date().toISOString() })
-      .eq('id', id);
-
-    sendSuccess(res, data, 'Answer submitted', 201);
+    sendSuccess(res, updated, 'Answer posted!', 201);
   } catch {
     sendError(res, 'Failed to answer doubt', 500);
   }

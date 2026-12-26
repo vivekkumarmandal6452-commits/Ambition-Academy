@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  BookOpen, Zap, Clock, CheckCircle, TrendingUp, Bell, ArrowRight, Play,
+  BookOpen, Zap, Video, FileText, TestTube, HelpCircle,
+  Bell, ArrowRight, Play, Sparkles, Radio, Megaphone, HardDrive,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { enrollmentService, classService, notificationService } from '../../services';
-import { Enrollment, LiveClass, Announcement } from '../../types';
-import { Skeleton, ProgressBar } from '../../components/ui';
+import { enrollmentService, classService } from '../../services';
+import api from '../../services/api';
+import { Enrollment, LiveClass } from '../../types';
+import { ProgressBar } from '../../components/ui';
 
 const getGreeting = () => {
   const h = new Date().getHours();
@@ -20,197 +22,188 @@ const StudentDashboard: React.FC = () => {
   const { profile } = useAuth();
   const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
   const [classes, setClasses] = useState<LiveClass[]>([]);
-  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [recordings, setRecordings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    document.title = 'My Learning | Ambition Academy';
+    document.title = 'Student Portal | Ambition Academy';
     loadDashboard();
   }, []);
 
   const loadDashboard = async () => {
     try {
-      const [enrollRes, classRes, notifRes, annoRes] = await Promise.allSettled([
+      const [enrollRes, classRes, annoRes, lecRes] = await Promise.allSettled([
         enrollmentService.getMyEnrollments(),
-        classService.getAll({ limit: 5 } as any),
-        notificationService.getAll(),
-        notificationService.getAnnouncements(),
+        classService.getAll(),
+        api.get('/api/content/announcements'),
+        api.get('/api/content/lectures'),
       ]);
 
       if (enrollRes.status === 'fulfilled') setEnrollments(enrollRes.value || []);
       if (classRes.status === 'fulfilled') setClasses(classRes.value?.data || []);
-      if (notifRes.status === 'fulfilled') setUnreadNotifs(notifRes.value?.unread_count || 0);
-      if (annoRes.status === 'fulfilled') setAnnouncements(annoRes.value || []);
-    } catch {
-      // Handled by allSettled
+      if (annoRes.status === 'fulfilled') setAnnouncements(annoRes.value.data?.data || []);
+      if (lecRes.status === 'fulfilled') setRecordings(lecRes.value.data?.data || []);
     } finally {
       setLoading(false);
     }
   };
 
-  const todayClasses = classes.filter(c => {
-    const classDate = new Date(c.scheduled_at);
-    const today = new Date();
-    return classDate.toDateString() === today.toDateString();
-  });
-
   const liveClasses = classes.filter(c => c.status === 'live');
+  const upcomingClasses = classes.filter(c => c.status === 'scheduled').slice(0, 4);
+
+  const studyPills = [
+    { label: 'Live Classes', href: '/student/classes', icon: Radio, color: '#EF4444' },
+    { label: 'Drive Recordings', href: '/student/lectures', icon: Video, color: '#10B981' },
+    { label: 'My Batches', href: '/student/batches', icon: BookOpen, color: '#7C3AED' },
+    { label: 'Study Notes', href: '/student/study-material', icon: FileText, color: '#3B82F6' },
+    { label: 'Tests & DPPs', href: '/student/tests', icon: TestTube, color: '#F59E0B' },
+    { label: 'Doubt Engine', href: '/student/doubts', icon: HelpCircle, color: '#EC4899' },
+    { label: 'AI Sarthi', href: '/student/ai/study-plan', icon: Sparkles, color: '#A855F7' },
+  ];
 
   return (
-    <div style={{ padding: '24px', maxWidth: 1200, margin: '0 auto' }}>
-      {/* Welcome */}
-      <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} style={{ marginBottom: 32 }}>
-        <h1 style={{ color: 'var(--text)', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '1.8rem', marginBottom: 4 }}>
-          {getGreeting()}, {profile?.name?.split(' ')[0] || 'Student'} 👋
-        </h1>
-        <p style={{ color: 'var(--text-muted)' }}>Here's what's happening with your learning today.</p>
+    <div style={{ padding: '24px 28px', maxWidth: 1240, margin: '0 auto' }}>
+      {/* PW-Style Hero Greeting */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        style={{
+          borderRadius: 24,
+          padding: '28px 32px',
+          marginBottom: 24,
+          background: 'linear-gradient(135deg, rgba(124,58,237,0.22) 0%, rgba(59,130,246,0.12) 100%)',
+          border: '1px solid rgba(124,58,237,0.32)',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16,
+        }}
+      >
+        <div>
+          <span className="badge badge-primary" style={{ marginBottom: 10 }}>AMBITION STUDENT HUB</span>
+          <h1 style={{ color: 'var(--text)', fontFamily: 'var(--font-display)', fontWeight: 900, fontSize: '1.85rem', marginBottom: 4 }}>
+            {getGreeting()}, {profile?.name?.split(' ')[0] || 'Champion'} 👋
+          </h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
+            Stay consistent today — attend live classes, solve DPPs, and clear doubts in real-time.
+          </p>
+        </div>
+        <Link to="/student/classes" className="btn-primary" style={{ background: liveClasses.length > 0 ? '#EF4444' : undefined }}>
+          <Zap size={16} /> {liveClasses.length > 0 ? `Join ${liveClasses.length} Live Class` : 'Explore Classes'}
+        </Link>
       </motion.div>
 
-      {/* Stats Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 16, marginBottom: 32 }}>
-        {loading ? (
-          Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton" style={{ height: 80, borderRadius: 12 }} />)
-        ) : [
-          { label: 'My Batches', value: enrollments.length, icon: BookOpen, color: '#7C3AED' },
-          { label: 'Today\'s Classes', value: todayClasses.length, icon: Zap, color: '#3B82F6' },
-          { label: 'Live Now', value: liveClasses.length, icon: Zap, color: '#EF4444' },
-          { label: 'Notifications', value: unreadNotifs, icon: Bell, color: '#F59E0B' },
-        ].map(stat => (
-          <motion.div key={stat.label} className="card" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: 14 }}
-            whileHover={{ y: -2 }}
-          >
-            <div style={{ width: 44, height: 44, borderRadius: 12, background: `${stat.color}22`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-              <stat.icon size={20} style={{ color: stat.color }} />
+      {/* Quick Study Pills (PW-style) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(145px, 1fr))', gap: 12, marginBottom: 26 }}>
+        {studyPills.map(p => (
+          <Link key={p.label} to={p.href} className="card" style={{ padding: '14px 12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, textAlign: 'center', textDecoration: 'none' }}>
+            <div style={{ width: 40, height: 40, borderRadius: 12, background: `${p.color}1E`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <p.icon size={19} style={{ color: p.color }} />
             </div>
-            <div>
-              <p style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--text)', fontFamily: 'var(--font-display)' }}>{stat.value}</p>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{stat.label}</p>
-            </div>
-          </motion.div>
+            <span style={{ color: 'var(--text)', fontSize: 12, fontWeight: 700 }}>{p.label}</span>
+          </Link>
         ))}
       </div>
 
-      {/* Main Content Layout — Full Width */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
+      {/* Live Now Banner */}
+      {liveClasses.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.99 }}
+          animate={{ opacity: 1, scale: 1 }}
+          style={{
+            padding: '20px 24px', borderRadius: 20, marginBottom: 26,
+            background: 'linear-gradient(135deg, rgba(239,68,68,0.18), rgba(124,58,237,0.12))',
+            border: '2px solid rgba(239,68,68,0.6)',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16,
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <span className="live-dot" />
+              <span style={{ color: '#EF4444', fontSize: 11, fontWeight: 900, letterSpacing: '0.06em' }}>LIVE RIGHT NOW</span>
+            </div>
+            <h2 style={{ color: 'var(--text)', fontSize: '1.2rem', fontWeight: 800 }}>{liveClasses[0].title}</h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>{liveClasses[0].batch_name} • {liveClasses[0].instructor_name}</p>
+          </div>
+          <Link to={`/student/classes?classId=${liveClasses[0].id}`} className="btn-primary" style={{ background: '#EF4444', padding: '11px 22px' }}>
+            <Play size={16} fill="white" /> Join Classroom
+          </Link>
+        </motion.div>
+      )}
+
+      {/* Main Content */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 22 }}>
         {/* My Batches */}
-        <div>
+        <div className="card" style={{ padding: 22 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <h2 style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1.15rem' }}>My Enrolled Batches</h2>
-            <Link to="/student/batches" style={{ color: 'var(--primary-light)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
-              View all batches <ArrowRight size={14} />
-            </Link>
+            <h2 style={{ color: 'var(--text)', fontWeight: 800, fontSize: '1.05rem' }}>My Enrolled Batches</h2>
+            <Link to="/student/batches" style={{ color: 'var(--primary-light)', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>View all <ArrowRight size={13} /></Link>
           </div>
-
           {loading ? (
-            <div className="skeleton" style={{ height: 120, borderRadius: 12 }} />
+            <div className="skeleton" style={{ height: 100, borderRadius: 12 }} />
           ) : enrollments.length === 0 ? (
-            <div className="card" style={{ padding: 36, textAlign: 'center' }}>
-              <BookOpen size={36} style={{ color: 'var(--primary-light)', margin: '0 auto 12px', opacity: 0.8 }} />
-              <p style={{ color: 'var(--text)', fontWeight: 600, fontSize: 16, marginBottom: 4 }}>No Enrolled Batches Yet</p>
-              <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>Explore our premium courses to begin your preparation.</p>
-              <Link to="/batches" className="btn-primary" style={{ marginTop: 20, display: 'inline-flex', padding: '10px 20px', fontSize: 14 }}>
-                Browse All Batches
+            <div style={{ textAlign: 'center', padding: '20px 10px' }}>
+              <BookOpen size={30} color="var(--primary-light)" style={{ margin: '0 auto 8px' }} />
+              <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 12 }}>Explore our batches to start structured preparation.</p>
+              <Link to="/batches" className="btn-primary" style={{ padding: '8px 16px', fontSize: 12 }}>Browse Batches</Link>
+            </div>
+          ) : enrollments.slice(0, 3).map(e => {
+            const b = e.batch || e.batches;
+            return (
+              <Link key={e.id} to={`/student/batch/${e.batch_id}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 12, borderRadius: 12, background: 'var(--card-raised)', marginBottom: 10, textDecoration: 'none' }}>
+                <div style={{ width: 42, height: 42, borderRadius: 10, background: 'var(--grad-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <BookOpen size={18} color="white" />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b?.title || 'Batch'}</p>
+                  <ProgressBar value={0} max={100} className="mt-2" />
+                </div>
               </Link>
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
-              {enrollments.map(enrollment => {
-                const b = enrollment.batch || enrollment.batches;
-                return (
-                  <Link key={enrollment.id} to={`/student/batch/${enrollment.batch_id}`} style={{ textDecoration: 'none' }}>
-                    <motion.div className="card" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: 16 }} whileHover={{ y: -3 }}>
-                      <div style={{ width: 48, height: 48, borderRadius: 12, background: 'var(--grad-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <BookOpen size={22} color="white" />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {b?.title || 'Batch'}
-                        </p>
-                        <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>{b?.target_exam}</p>
-                        <ProgressBar value={0} max={100} className="mt-3" />
-                      </div>
-                      <ArrowRight size={16} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
-                    </motion.div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
+            );
+          })}
         </div>
 
-        {/* Today's Live Classes */}
-        <div>
+        {/* Upcoming Classes */}
+        <div className="card" style={{ padding: 22 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <h2 style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1.15rem' }}>Today's Scheduled Classes</h2>
-            <Link to="/student/classes" style={{ color: 'var(--primary-light)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
-              All classes <ArrowRight size={14} />
-            </Link>
+            <h2 style={{ color: 'var(--text)', fontWeight: 800, fontSize: '1.05rem' }}>Upcoming Live Schedule</h2>
+            <Link to="/student/classes" style={{ color: 'var(--primary-light)', fontSize: 12, fontWeight: 700 }}>All →</Link>
           </div>
-
-          {loading ? (
-            Array.from({ length: 2 }).map((_, i) => <div key={i} className="skeleton" style={{ height: 80, borderRadius: 12, marginBottom: 12 }} />)
-          ) : todayClasses.length === 0 ? (
-            <div className="card" style={{ padding: 28, textAlign: 'center' }}>
-              <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No classes scheduled for today. Check your batch schedule for upcoming lectures.</p>
+          {upcomingClasses.length === 0 ? (
+            <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No upcoming classes right now. Check recordings!</p>
+          ) : upcomingClasses.map(cls => (
+            <div key={cls.id} style={{ padding: 12, borderRadius: 12, background: 'var(--card-raised)', marginBottom: 10, border: '1px solid var(--border)' }}>
+              <span style={{ color: 'var(--primary-light)', fontSize: 10, fontWeight: 800 }}>{cls.subject_name} • {cls.quality || '1080p'}</span>
+              <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 13, margin: '2px 0' }}>{cls.title}</p>
+              <p style={{ color: 'var(--text-muted)', fontSize: 11 }}>{new Date(cls.scheduled_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</p>
             </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
-              {todayClasses.map(cls => (
-                <motion.div key={cls.id} className="card" style={{ padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }} whileHover={{ y: -2 }}>
-                  <div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                      {cls.status === 'live' && <span className="badge badge-live">● LIVE NOW</span>}
-                      <span style={{ color: 'var(--primary-light)', fontSize: 12, fontWeight: 700 }}>{cls.subjects?.name}</span>
-                    </div>
-                    <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1rem', marginBottom: 4 }}>{cls.title}</p>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-                      {new Date(cls.scheduled_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} • {cls.profiles?.name || 'Faculty'}
-                    </p>
-                  </div>
-                  {cls.status === 'live' ? (
-                    <Link to="/student/classes" className="btn-primary" style={{ padding: '10px 18px', fontSize: 14, flexShrink: 0, background: '#EF4444', borderColor: '#EF4444' }}>
-                      <Zap size={15} /> Join Live
-                    </Link>
-                  ) : (
-                    <Link to="/student/classes" className="btn-secondary" style={{ padding: '8px 16px', fontSize: 13, flexShrink: 0 }}>
-                      <Clock size={14} /> Schedule
-                    </Link>
-                  )}
-                </motion.div>
-              ))}
-            </div>
-          )}
+          ))}
         </div>
 
-        {/* Recent Activity Section */}
-        <div>
+        {/* Latest Recordings & Announcements */}
+        <div className="card" style={{ padding: 22 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-            <h2 style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1.15rem' }}>Learning Timeline & Practice</h2>
-            <Link to="/student/activity" style={{ color: 'var(--primary-light)', fontSize: 13, display: 'flex', alignItems: 'center', gap: 4, fontWeight: 600 }}>
-              Full activity history <ArrowRight size={14} />
-            </Link>
+            <h2 style={{ color: 'var(--text)', fontWeight: 800, fontSize: '1.05rem' }}>Notice Board &amp; Recordings</h2>
+            <Link to="/student/lectures" style={{ color: '#10B981', fontSize: 12, fontWeight: 700 }}>Vault →</Link>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
-            <Link to="/student/ai/quiz" style={{ textDecoration: 'none' }}>
-              <motion.div className="card" style={{ padding: 20, borderLeft: '4px solid #7C3AED' }} whileHover={{ y: -3 }}>
-                <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 15, marginBottom: 4 }}>🧠 AI Test Generator</p>
-                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Generate unique practice tests with zero repeated questions.</p>
-              </motion.div>
+          {announcements.slice(0, 2).map(a => (
+            <div key={a.id} style={{ padding: 12, borderRadius: 12, background: 'rgba(124,58,237,0.09)', border: '1px solid rgba(124,58,237,0.22)', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--primary-light)', fontSize: 10, fontWeight: 800, marginBottom: 3 }}>
+                <Megaphone size={11} /> ANNOUNCEMENT
+              </div>
+              <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 13 }}>{a.title}</p>
+              <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 2 }}>{a.content}</p>
+            </div>
+          ))}
+          {recordings.slice(0, 2).map(r => (
+            <Link key={r.id} to="/student/lectures" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: '1px solid var(--border)', textDecoration: 'none' }}>
+              <div style={{ width: 36, height: 36, borderRadius: 9, background: 'rgba(16,185,129,0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                {r.is_drive_recording ? <HardDrive size={16} color="#10B981" /> : <Play size={15} color="#10B981" />}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</p>
+                <p style={{ color: 'var(--text-muted)', fontSize: 10 }}>{r.subject_name} • {r.duration_minutes}m</p>
+              </div>
             </Link>
-            <Link to="/student/ai/study-plan" style={{ textDecoration: 'none' }}>
-              <motion.div className="card" style={{ padding: 20, borderLeft: '4px solid #3B82F6' }} whileHover={{ y: -3 }}>
-                <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 15, marginBottom: 4 }}>✨ AI Study Planner</p>
-                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Personalized daily timetable adapted to your exam target.</p>
-              </motion.div>
-            </Link>
-            <Link to="/student/activity" style={{ textDecoration: 'none' }}>
-              <motion.div className="card" style={{ padding: 20, borderLeft: '4px solid #10B981' }} whileHover={{ y: -3 }}>
-                <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: 15, marginBottom: 4 }}>⏱️ My Learning History</p>
-                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Review all past test scores, enrolled courses, and activity.</p>
-              </motion.div>
-            </Link>
-          </div>
+          ))}
         </div>
       </div>
     </div>

@@ -7,7 +7,7 @@ import { Spinner } from './components/ui';
 import StudentSidebar from './components/layout/StudentSidebar';
 import ErrorBoundary from './components/common/ErrorBoundary';
 
-// Lazy Pages
+// Public Pages
 const LandingPage = React.lazy(() => import('./pages/public/LandingPage'));
 const BatchesPage = React.lazy(() => import('./pages/public/BatchesPage'));
 const BatchDetailPage = React.lazy(() => import('./pages/public/BatchDetailPage'));
@@ -15,6 +15,7 @@ const GalleryPage = React.lazy(() => import('./pages/public/GalleryPage'));
 const LoginPage = React.lazy(() => import('./pages/auth/LoginPage'));
 const SignupPage = React.lazy(() => import('./pages/auth/SignupPage'));
 
+// Student Portal Pages
 const StudentDashboard = React.lazy(() => import('./pages/student/StudentDashboard'));
 const MyBatchesPage = React.lazy(() => import('./pages/student/MyBatchesPage'));
 const StudentBatchPage = React.lazy(() => import('./pages/student/StudentBatchPage'));
@@ -33,17 +34,22 @@ const AiNotesPage = React.lazy(() => import('./pages/student/AiNotesPage'));
 const AiVivaPage = React.lazy(() => import('./pages/student/AiVivaPage'));
 const AiActivityPage = React.lazy(() => import('./pages/student/AiActivityPage'));
 
+// Admin Portal Pages
 const AdminDashboard = React.lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminLiveStudioPage = React.lazy(() => import('./pages/admin/AdminLiveStudioPage'));
 const AdminUsersPage = React.lazy(() => import('./pages/admin/AdminUsersPage'));
 const AdminStudentDetailPage = React.lazy(() => import('./pages/admin/AdminStudentDetailPage'));
 const AdminBatchesPage = React.lazy(() => import('./pages/admin/AdminBatchesPage'));
+const AdminSubjectsPage = React.lazy(() => import('./pages/admin/AdminSubjectsPage'));
 const AdminGalleryPage = React.lazy(() => import('./pages/admin/AdminGalleryPage'));
 const AdminContentManagerPage = React.lazy(() => import('./pages/admin/AdminContentManagerPage'));
+const AdminDoubtsPage = React.lazy(() => import('./pages/admin/AdminDoubtsPage'));
+const AdminAnnouncementsPage = React.lazy(() => import('./pages/admin/AdminAnnouncementsPage'));
+const AdminSettingsPage = React.lazy(() => import('./pages/admin/AdminSettingsPage'));
 
 const NotFoundPage = React.lazy(() => import('./pages/error/ErrorPages').then(m => ({ default: m.NotFoundPage })));
 const ForbiddenPage = React.lazy(() => import('./pages/error/ErrorPages').then(m => ({ default: m.ForbiddenPage })));
 
-// Loading fallback
 const LoadingScreen: React.FC = () => (
   <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
     <div style={{ textAlign: 'center' }}>
@@ -53,18 +59,35 @@ const LoadingScreen: React.FC = () => (
   </div>
 );
 
-// Protected Route
-const ProtectedRoute: React.FC<{ children: React.ReactNode; requireAdmin?: boolean }> = ({ children, requireAdmin }) => {
-  const { user, profile, loading } = useAuth();
+// ──────────────── STRICT ROLE-ISOLATED ROUTE GUARDS ────────────────
+// Students CANNOT access /admin/*
+const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, profile, loading, isAdmin } = useAuth();
   if (loading) return <LoadingScreen />;
-  if (!user) return <Navigate to="/login" replace />;
-  const cleanEmail = (profile?.email || (user as any)?.email || '').toLowerCase();
-  const isAdmin = profile?.role === 'admin' || cleanEmail === 'ambitionacademy00@gmail.com' || cleanEmail.includes('admin');
-  if (requireAdmin && !isAdmin) return <ForbiddenPage />;
+  if (!user || !profile) return <Navigate to="/login" replace />;
+  if (!isAdmin) return <ForbiddenPage variant="student-to-admin" />;
   return <>{children}</>;
 };
 
-// Student Layout Wrapper
+// Admins CANNOT access /student/*
+const StudentRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, profile, loading, isAdmin } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!user || !profile) return <Navigate to="/login" replace />;
+  if (isAdmin) return <ForbiddenPage variant="admin-to-student" />;
+  return <>{children}</>;
+};
+
+// Auth pages redirect logged-in users strictly to their own portal
+const GuestOnlyRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, profile, loading, isAdmin } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (user && profile) {
+    return <Navigate to={isAdmin ? '/admin' : '/student'} replace />;
+  }
+  return <>{children}</>;
+};
+
 const StudentLayout: React.FC<{ children: React.ReactNode; fullscreen?: boolean }> = ({ children, fullscreen }) => {
   if (fullscreen) {
     return (
@@ -90,147 +113,56 @@ const AppRoutes: React.FC = () => {
   return (
     <Suspense fallback={<LoadingScreen />}>
       <Routes>
-        {/* Public */}
+        {/* Public Marketing Pages */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/batches" element={<BatchesPage />} />
         <Route path="/batches/:slug" element={<BatchDetailPage />} />
         <Route path="/courses" element={<BatchesPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
 
-        {/* Auth */}
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
+        {/* Auth (auto-redirects authenticated users to their isolated portal) */}
+        <Route path="/login" element={<GuestOnlyRoute><LoginPage /></GuestOnlyRoute>} />
+        <Route path="/signup" element={<GuestOnlyRoute><SignupPage /></GuestOnlyRoute>} />
 
-        {/* Student Area */}
-        <Route path="/student" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <StudentDashboard />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/batches" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <MyBatchesPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/batch/:batchId" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <StudentBatchPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/classes" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <LiveClassesPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/lectures" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <LiveClassesPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/tests" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <TestsPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/tests/:testId" element={
-          <ProtectedRoute>
-            <StudentLayout fullscreen>
-              <TestTakePage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/tests/:testId/result" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <TestResultPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/study-material" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <StudyMaterialPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/dpp" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <TestsPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/gallery" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <GalleryPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/doubts" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <DoubtsPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/notifications" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <NotificationsPage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/profile" element={
-          <ProtectedRoute>
-            <StudentLayout>
-              <ProfilePage />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
-        <Route path="/student/lecture/:lectureId" element={
-          <ProtectedRoute>
-            <StudentLayout fullscreen>
-              <LecturePlayer />
-            </StudentLayout>
-          </ProtectedRoute>
-        } />
+        {/* ──────── STUDENT PORTAL (Admins Strictly Blocked) ──────── */}
+        <Route path="/student" element={<StudentRoute><StudentLayout><StudentDashboard /></StudentLayout></StudentRoute>} />
+        <Route path="/student/batches" element={<StudentRoute><StudentLayout><MyBatchesPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/batch/:batchId" element={<StudentRoute><StudentLayout><StudentBatchPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/classes" element={<StudentRoute><StudentLayout><LiveClassesPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/lectures" element={<StudentRoute><StudentLayout><LiveClassesPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/tests" element={<StudentRoute><StudentLayout><TestsPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/tests/:testId" element={<StudentRoute><StudentLayout fullscreen><TestTakePage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/tests/:testId/result" element={<StudentRoute><StudentLayout><TestResultPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/study-material" element={<StudentRoute><StudentLayout><StudyMaterialPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/dpp" element={<StudentRoute><StudentLayout><TestsPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/gallery" element={<StudentRoute><StudentLayout><GalleryPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/doubts" element={<StudentRoute><StudentLayout><DoubtsPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/notifications" element={<StudentRoute><StudentLayout><NotificationsPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/profile" element={<StudentRoute><StudentLayout><ProfilePage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/lecture/:lectureId" element={<StudentRoute><StudentLayout fullscreen><LecturePlayer /></StudentLayout></StudentRoute>} />
+        <Route path="/student/ai" element={<StudentRoute><StudentLayout><AiStudyPlanPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/ai/study-plan" element={<StudentRoute><StudentLayout><AiStudyPlanPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/ai/quiz" element={<StudentRoute><StudentLayout><AiQuizPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/ai/notes" element={<StudentRoute><StudentLayout><AiNotesPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/ai/viva" element={<StudentRoute><StudentLayout><AiVivaPage /></StudentLayout></StudentRoute>} />
+        <Route path="/student/activity" element={<StudentRoute><StudentLayout><AiActivityPage /></StudentLayout></StudentRoute>} />
 
-        {/* AI Learning System */}
-        <Route path="/student/ai" element={<ProtectedRoute><StudentLayout><AiStudyPlanPage /></StudentLayout></ProtectedRoute>} />
-        <Route path="/student/ai/study-plan" element={<ProtectedRoute><StudentLayout><AiStudyPlanPage /></StudentLayout></ProtectedRoute>} />
-        <Route path="/student/ai/quiz" element={<ProtectedRoute><StudentLayout><AiQuizPage /></StudentLayout></ProtectedRoute>} />
-        <Route path="/student/ai/notes" element={<ProtectedRoute><StudentLayout><AiNotesPage /></StudentLayout></ProtectedRoute>} />
-        <Route path="/student/ai/viva" element={<ProtectedRoute><StudentLayout><AiVivaPage /></StudentLayout></ProtectedRoute>} />
-        <Route path="/student/activity" element={<ProtectedRoute><StudentLayout><AiActivityPage /></StudentLayout></ProtectedRoute>} />
-
-        {/* Admin Area */}
-        <Route path="/admin" element={<ProtectedRoute requireAdmin><AdminDashboard /></ProtectedRoute>} />
-        <Route path="/admin/users" element={<ProtectedRoute requireAdmin><AdminUsersPage /></ProtectedRoute>} />
-        <Route path="/admin/students/:studentId" element={<ProtectedRoute requireAdmin><AdminStudentDetailPage /></ProtectedRoute>} />
-        <Route path="/admin/batches" element={<ProtectedRoute requireAdmin><AdminBatchesPage /></ProtectedRoute>} />
-        <Route path="/admin/gallery" element={<ProtectedRoute requireAdmin><AdminGalleryPage /></ProtectedRoute>} />
-        <Route path="/admin/subjects" element={<ProtectedRoute requireAdmin><AdminContentManagerPage defaultTab="classes" /></ProtectedRoute>} />
-        <Route path="/admin/classes" element={<ProtectedRoute requireAdmin><AdminContentManagerPage defaultTab="classes" /></ProtectedRoute>} />
-        <Route path="/admin/lectures" element={<ProtectedRoute requireAdmin><AdminContentManagerPage defaultTab="lectures" /></ProtectedRoute>} />
-        <Route path="/admin/study-material" element={<ProtectedRoute requireAdmin><AdminContentManagerPage defaultTab="notes" /></ProtectedRoute>} />
-        <Route path="/admin/dpp" element={<ProtectedRoute requireAdmin><AdminContentManagerPage defaultTab="dpp" /></ProtectedRoute>} />
-        <Route path="/admin/tests" element={<ProtectedRoute requireAdmin><AdminContentManagerPage defaultTab="dpp" /></ProtectedRoute>} />
-        <Route path="/admin/doubts" element={<ProtectedRoute requireAdmin><DoubtsPage /></ProtectedRoute>} />
-        <Route path="/admin/announcements" element={<ProtectedRoute requireAdmin><AdminContentManagerPage defaultTab="classes" /></ProtectedRoute>} />
-        <Route path="/admin/settings" element={<ProtectedRoute requireAdmin><AdminUsersPage /></ProtectedRoute>} />
+        {/* ──────── ADMIN PORTAL (Students Strictly Blocked) ──────── */}
+        <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
+        <Route path="/admin/live-studio" element={<AdminRoute><AdminLiveStudioPage /></AdminRoute>} />
+        <Route path="/admin/users" element={<AdminRoute><AdminUsersPage /></AdminRoute>} />
+        <Route path="/admin/students/:studentId" element={<AdminRoute><AdminStudentDetailPage /></AdminRoute>} />
+        <Route path="/admin/batches" element={<AdminRoute><AdminBatchesPage /></AdminRoute>} />
+        <Route path="/admin/subjects" element={<AdminRoute><AdminSubjectsPage /></AdminRoute>} />
+        <Route path="/admin/classes" element={<AdminRoute><AdminContentManagerPage defaultTab="classes" /></AdminRoute>} />
+        <Route path="/admin/lectures" element={<AdminRoute><AdminContentManagerPage defaultTab="lectures" /></AdminRoute>} />
+        <Route path="/admin/study-material" element={<AdminRoute><AdminContentManagerPage defaultTab="notes" /></AdminRoute>} />
+        <Route path="/admin/dpp" element={<AdminRoute><AdminContentManagerPage defaultTab="dpp" /></AdminRoute>} />
+        <Route path="/admin/tests" element={<AdminRoute><AdminContentManagerPage defaultTab="dpp" /></AdminRoute>} />
+        <Route path="/admin/gallery" element={<AdminRoute><AdminGalleryPage /></AdminRoute>} />
+        <Route path="/admin/doubts" element={<AdminRoute><AdminDoubtsPage /></AdminRoute>} />
+        <Route path="/admin/announcements" element={<AdminRoute><AdminAnnouncementsPage /></AdminRoute>} />
+        <Route path="/admin/settings" element={<AdminRoute><AdminSettingsPage /></AdminRoute>} />
 
         {/* Fallback */}
         <Route path="*" element={<NotFoundPage />} />
@@ -252,8 +184,9 @@ const App: React.FC = () => (
                 background: 'var(--card)',
                 color: 'var(--text)',
                 border: '1px solid var(--border)',
-                borderRadius: '10px',
-                fontSize: '14px',
+                borderRadius: '12px',
+                fontSize: '13px',
+                fontWeight: 600,
               },
               success: { iconTheme: { primary: '#10B981', secondary: 'white' } },
               error: { iconTheme: { primary: '#EF4444', secondary: 'white' } },

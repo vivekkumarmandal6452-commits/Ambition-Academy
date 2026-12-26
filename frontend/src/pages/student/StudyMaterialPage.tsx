@@ -29,35 +29,10 @@ const StudyMaterialPage: React.FC = () => {
   const fetchNotes = async () => {
     setLoading(true);
     try {
-      const { data } = await api.get('/api/admin/study-materials');
+      const { data } = await api.get('/api/content/study-materials');
       setNotes(data?.data || []);
     } catch {
-      setNotes([
-        {
-          id: 'mat_1',
-          title: 'Complete Formula Handbook — JEE Physics 2026',
-          file_url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-          type: 'Formula Sheet',
-          subject_name: 'Physics',
-          batch_name: 'Lakshya JEE 2026',
-        },
-        {
-          id: 'mat_2',
-          title: 'Class 12th Optics & Wave Mechanics Chapter Notes',
-          file_url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-          type: 'PDF Notes',
-          subject_name: 'Physics',
-          batch_name: 'Lakshya JEE 2026',
-        },
-        {
-          id: 'mat_3',
-          title: 'NEET Organic Chemistry Reactions & Mechanism Sheet',
-          file_url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-          type: 'PDF Notes',
-          subject_name: 'Chemistry',
-          batch_name: 'Yakeen NEET 2026',
-        },
-      ]);
+      setNotes([]);
     } finally {
       setLoading(false);
     }

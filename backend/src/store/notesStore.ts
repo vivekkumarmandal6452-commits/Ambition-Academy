@@ -23,44 +23,7 @@ const loadFromDisk = (): StudyMaterialItem[] => {
     ensureDir();
     if (fs.existsSync(STORE_FILE)) return JSON.parse(fs.readFileSync(STORE_FILE, 'utf-8'));
   } catch {}
-  return [
-    {
-      id: 'mat_1',
-      title: 'Complete Formula Handbook — JEE Physics 2026',
-      file_url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-      type: 'Formula Sheet',
-      subject_name: 'Physics',
-      batch_name: 'Lakshya JEE 2026',
-      created_at: new Date().toISOString(),
-    },
-    {
-      id: 'mat_2',
-      title: 'Class 12th Optics & Wave Mechanics Chapter Notes',
-      file_url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-      type: 'PDF Notes',
-      subject_name: 'Physics',
-      batch_name: 'Lakshya JEE 2026',
-      created_at: new Date().toISOString(),
-    },
-    {
-      id: 'mat_3',
-      title: 'NEET Organic Chemistry Reactions & Mechanism Sheet',
-      file_url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-      type: 'PDF Notes',
-      subject_name: 'Chemistry',
-      batch_name: 'Yakeen NEET 2026',
-      created_at: new Date().toISOString(),
-    },
-    {
-      id: 'mat_4',
-      title: 'Class 10th Science Board Exam Special Formula & Diagrams',
-      file_url: 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-      type: 'Formula Sheet',
-      subject_name: 'Science',
-      batch_name: 'Udaan Class 10th',
-      created_at: new Date().toISOString(),
-    },
-  ];
+  return [];
 };
 
 const saveToDisk = (items: StudyMaterialItem[]) => {

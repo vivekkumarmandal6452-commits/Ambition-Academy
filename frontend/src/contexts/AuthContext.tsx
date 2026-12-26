@@ -4,42 +4,86 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Profile } from '../types';
 import api from '../services/api';
 
+const PROFILE_CACHE_KEY = 'ambition_profile_cache';
+const TOKEN_KEY = 'ambition_token';
+
 interface AuthContextType {
   user: User | Profile | null;
   profile: Profile | null;
   session: Session | null;
   loading: boolean;
-  signUp: (email: string, password: string, name: string) => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, name: string) => Promise<Profile>;
+  signIn: (email: string, password: string) => Promise<Profile>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   updateProfile: (data: Partial<Profile>) => Promise<void>;
   isAdmin: boolean;
   isInstructor: boolean;
+  isStudent: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | Profile | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [loading, setLoading] = useState(true);
+const readCachedProfile = (): Profile | null => {
+  try {
+    const raw = localStorage.getItem(PROFILE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Profile;
+    if (parsed && parsed.id && parsed.role) return parsed;
+  } catch {}
+  return null;
+};
 
-  const fetchProfile = async () => {
+const writeCachedProfile = (p: Profile | null) => {
+  try {
+    if (p) localStorage.setItem(PROFILE_CACHE_KEY, JSON.stringify(p));
+    else localStorage.removeItem(PROFILE_CACHE_KEY);
+  } catch {}
+};
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  // Hydrate immediately from cached verified profile if a token exists -> ZERO flicker, ZERO logout on refresh!
+  const [user, setUser] = useState<User | Profile | null>(() => {
+    return localStorage.getItem(TOKEN_KEY) ? readCachedProfile() : null;
+  });
+  const [profile, setProfile] = useState<Profile | null>(() => {
+    return localStorage.getItem(TOKEN_KEY) ? readCachedProfile() : null;
+  });
+  const [session, setSession] = useState<Session | null>(null);
+  const [loading, setLoading] = useState<boolean>(() => {
+    // If token + cached profile are present, render immediately while verifying in background!
+    return Boolean(localStorage.getItem(TOKEN_KEY) && !readCachedProfile());
+  });
+
+  const clearSession = () => {
+    localStorage.removeItem(TOKEN_KEY);
+    writeCachedProfile(null);
+    setProfile(null);
+    setUser(null);
+    setSession(null);
+  };
+
+  const fetchProfile = async (): Promise<Profile | null> => {
     try {
       const { data } = await api.get('/api/auth/me');
       if (data.success && data.data) {
-        const fetchedProfile = data.data;
-        const lowerEmail = (fetchedProfile.email || '').toLowerCase();
-        if (lowerEmail === 'ambitionacademy00@gmail.com' || lowerEmail.includes('admin') || fetchedProfile.role === 'admin') {
-          fetchedProfile.role = 'admin';
-        }
+        // STRICT: Always trust role strictly from verified backend response.
+        const fetchedProfile: Profile = data.data;
         setProfile(fetchedProfile);
-        setUser(prev => prev || fetchedProfile);
+        setUser(fetchedProfile);
+        writeCachedProfile(fetchedProfile);
+        return fetchedProfile;
       }
-    } catch {
-      setProfile(null);
+      return readCachedProfile();
+    } catch (err: any) {
+      // ONLY log out on explicit 401 Unauthorized (expired/invalid/tampered token).
+      // NEVER log out on temporary network error, timeout, cold start, or 5xx!
+      const status = err?.response?.status;
+      if (status === 401) {
+        clearSession();
+        return null;
+      }
+      return readCachedProfile();
     }
   };
 
@@ -47,14 +91,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let isSubscribed = true;
 
     const initAuth = async () => {
-      // 1. Check local token first
-      const localToken = localStorage.getItem('ambition_token');
+      const localToken = localStorage.getItem(TOKEN_KEY);
       if (localToken) {
         await fetchProfile();
-      }
-
-      // 2. Check Supabase session if configured
-      if (isSupabaseConfigured()) {
+      } else if (isSupabaseConfigured()) {
         try {
           const { data: { session } } = await supabase.auth.getSession();
           if (isSubscribed && session) {
@@ -62,9 +102,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setUser(session.user);
             await fetchProfile();
           }
-        } catch {
-          // Ignore Supabase connection error
-        }
+        } catch {}
       }
 
       if (isSubscribed) setLoading(false);
@@ -75,15 +113,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let subscription: any = null;
     if (isSupabaseConfigured()) {
       try {
-        const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
+        const { data } = supabase.auth.onAuthStateChange(async (event, sess) => {
           if (!isSubscribed) return;
-          setSession(session);
-          if (session?.user) {
-            setUser(session.user);
+          setSession(sess);
+          if (sess?.user) {
+            setUser(sess.user);
             await fetchProfile();
-          } else if (!localStorage.getItem('ambition_token')) {
-            setUser(null);
-            setProfile(null);
+          } else if (event === 'SIGNED_OUT' && !localStorage.getItem(TOKEN_KEY)) {
+            clearSession();
           }
           setLoading(false);
         });
@@ -97,23 +134,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const signUp = async (email: string, password: string, name: string) => {
+  const signUp = async (email: string, password: string, name: string): Promise<Profile> => {
     try {
       const response = await api.post('/api/auth/register', { email, password, name });
       if (response.data.success && response.data.data) {
         const { token, user: profileData } = response.data.data;
-        if (token) localStorage.setItem('ambition_token', token);
-
-        // Store account locally to persist across logouts & serverless restarts
-        try {
-          const accounts = JSON.parse(localStorage.getItem('ambition_accounts') || '{}');
-          accounts[email.trim().toLowerCase()] = { email: email.trim().toLowerCase(), password, name, role: 'student' };
-          localStorage.setItem('ambition_accounts', JSON.stringify(accounts));
-        } catch {}
-
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        writeCachedProfile(profileData);
         setProfile(profileData);
         setUser(profileData);
-        return;
+        return profileData as Profile;
       }
       throw new Error(response.data.error || 'Registration failed');
     } catch (err: any) {
@@ -122,65 +152,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string): Promise<Profile> => {
     try {
       const cleanEmail = email.trim().toLowerCase();
       const response = await api.post('/api/auth/login', { email: cleanEmail, password });
       if (response.data.success && response.data.data) {
         const { token, user: profileData } = response.data.data;
-        if (token) localStorage.setItem('ambition_token', token);
-
-        // Store / update account record
-        try {
-          const accounts = JSON.parse(localStorage.getItem('ambition_accounts') || '{}');
-          accounts[cleanEmail] = { email: cleanEmail, password, name: profileData.name || cleanEmail.split('@')[0], role: profileData.role || 'student' };
-          localStorage.setItem('ambition_accounts', JSON.stringify(accounts));
-        } catch {}
-
-        if (cleanEmail === 'ambitionacademy00@gmail.com' || cleanEmail.includes('admin') || profileData.role === 'admin') {
-          profileData.role = 'admin';
-        }
+        if (token) localStorage.setItem(TOKEN_KEY, token);
+        writeCachedProfile(profileData);
         setProfile(profileData);
         setUser(profileData);
-        return;
+        return profileData as Profile;
       }
       throw new Error(response.data.error || 'Invalid credentials');
     } catch (err: any) {
-      // Local fallback for registered accounts if API is offline
-      const cleanEmail = email.trim().toLowerCase();
-      try {
-        const accounts = JSON.parse(localStorage.getItem('ambition_accounts') || '{}');
-        const savedAccount = accounts[cleanEmail];
-        if (savedAccount && savedAccount.password === password) {
-          const profileData: Profile = {
-            id: `student_${cleanEmail.replace(/[^a-z0-9]/g, '')}`,
-            email: cleanEmail,
-            name: savedAccount.name || cleanEmail.split('@')[0],
-            role: savedAccount.role || 'student',
-            is_active: true,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          };
-          localStorage.setItem('ambition_token', `offline_token_${Date.now()}`);
-          setProfile(profileData);
-          setUser(profileData);
-          return;
-        }
-      } catch {}
-
       const msg = err.response?.data?.error || err.message || 'Login failed';
       throw new Error(msg);
     }
   };
 
   const signOut = async () => {
-    localStorage.removeItem('ambition_token');
+    clearSession();
     if (isSupabaseConfigured()) {
       try { await supabase.auth.signOut(); } catch {}
     }
-    setUser(null);
-    setProfile(null);
-    setSession(null);
   };
 
   const resetPassword = async (email: string) => {
@@ -196,15 +191,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateProfile = async (data: Partial<Profile>) => {
     const response = await api.put('/api/auth/profile', data);
-    if (response.data.success) setProfile(response.data.data);
+    if (response.data.success && response.data.data) {
+      setProfile(response.data.data);
+      setUser(response.data.data);
+      writeCachedProfile(response.data.data);
+    }
   };
+
+  const isAdmin = profile?.role === 'admin';
+  const isInstructor = profile?.role === 'instructor';
+  const isStudent = profile?.role === 'student';
 
   return (
     <AuthContext.Provider value={{
       user, profile, session, loading,
       signUp, signIn, signOut, resetPassword, updateProfile,
-      isAdmin: profile?.role === 'admin',
-      isInstructor: profile?.role === 'instructor' || profile?.role === 'admin',
+      isAdmin,
+      isInstructor,
+      isStudent,
     }}>
       {children}
     </AuthContext.Provider>

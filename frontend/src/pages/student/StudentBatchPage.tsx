@@ -37,8 +37,8 @@ const StudentBatchPage: React.FC = () => {
       const classRes = await classService.getAll({ batch_id: batchId } as any);
       setClasses(classRes?.data || []);
 
-      // Load study notes
-      const notesRes = await api.get('/api/admin/study-materials');
+      // Load study notes from public student content endpoint (avoids 403)
+      const notesRes = await api.get('/api/content/study-materials');
       setNotes(notesRes.data?.data || []);
     } catch (err) {
       console.error(err);
@@ -183,7 +183,7 @@ const StudentBatchPage: React.FC = () => {
               </div>
               <p style={{ color: 'var(--text)', fontWeight: 700, fontSize: '1.1rem' }}>{liveClasses[0].title}</p>
               <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 4, marginBottom: 16 }}>Click to join the live classroom</p>
-              <button onClick={() => setActiveTab('classes')} className="btn-primary" style={{ background: '#EF4444', borderColor: '#EF4444' }}>
+              <button onClick={() => navigate(`/student/classes?classId=${liveClasses[0].id}`)} className="btn-primary" style={{ background: '#EF4444', borderColor: '#EF4444' }}>
                 <Zap size={14} /> Join Live Now
               </button>
             </div>
@@ -274,7 +274,7 @@ const StudentBatchPage: React.FC = () => {
                   </div>
 
                   {cls.status === 'live' && (
-                    <Link to="/student/classes" className="btn-primary" style={{ background: '#EF4444', borderColor: '#EF4444', padding: '10px 20px', fontSize: 14, flexShrink: 0 }}>
+                    <Link to={`/student/classes?classId=${cls.id}`} className="btn-primary" style={{ background: '#EF4444', borderColor: '#EF4444', padding: '10px 20px', fontSize: 14, flexShrink: 0 }}>
                       <Zap size={14} /> Join Classroom
                     </Link>
                   )}

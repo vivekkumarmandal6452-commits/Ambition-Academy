@@ -10,7 +10,7 @@ export const requireRole = (...roles: string[]) => {
     if (!roles.includes(req.user.role)) {
       res.status(403).json({
         success: false,
-        error: `Access denied. Required role: ${roles.join(' or ')}`,
+        error: `Access denied. Strict role isolation: required ${roles.join(' or ')}.`,
       });
       return;
     }
@@ -19,6 +19,10 @@ export const requireRole = (...roles: string[]) => {
   };
 };
 
+// Strict role boundaries:
+// - Admin routes: admin ONLY
+// - Student-only actions (enrollments, test attempts): student ONLY (admin cannot impersonate/enter student portal)
 export const requireAdmin = requireRole('admin');
 export const requireInstructor = requireRole('admin', 'instructor');
-export const requireStudent = requireRole('admin', 'instructor', 'student');
+export const requireStudentOnly = requireRole('student', 'instructor');
+export const requireStudent = requireRole('student', 'instructor');

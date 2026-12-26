@@ -451,3 +451,35 @@ button { cursor: pointer; border: none; font-family: inherit; }
   }
 }
 
+/* ──────────────────────────────────────
+   PW-STYLE PREMIUM STUDIO & CLASSROOM GRIDS
+────────────────────────────────────── */
+.studio-grid,
+.classroom-grid,
+.player-grid {
+  transition: all 0.2s ease;
+}
+
+@media (max-width: 1024px) {
+  .studio-grid,
+  .classroom-grid,
+  .player-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Refined glassmorphic hover elevation */
+.card {
+  box-shadow: var(--shadow-sm);
+}
+
+.card:hover {
+  border-color: rgba(139, 92, 246, 0.35);
+}
+
+.live-dot {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+

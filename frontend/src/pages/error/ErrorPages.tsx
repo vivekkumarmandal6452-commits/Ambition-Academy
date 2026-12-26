@@ -1,13 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Home, ArrowLeft } from 'lucide-react';
+import { Home, ArrowLeft, ShieldAlert, Lock } from 'lucide-react';
 import AmbitionLogo from '../../components/common/AmbitionLogo';
 
 export const NotFoundPage: React.FC = () => (
   <div style={{ background: 'var(--bg)', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ maxWidth: 460 }}>
-      <div style={{ marginBottom: 24 }}>
+      <div style={{ marginBottom: 24, display: 'flex', justifyContent: 'center' }}>
         <AmbitionLogo variant="primary" size={48} showTagline={true} />
       </div>
       <h1 style={{ fontSize: '4.5rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: 'var(--primary-light)', lineHeight: 1 }}>
@@ -19,7 +19,7 @@ export const NotFoundPage: React.FC = () => (
       <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', lineHeight: 1.7, marginBottom: 32 }}>
         The page you are looking for doesn't exist, was removed, or is temporarily unavailable.
       </p>
-      <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+      <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
         <Link to="/" className="btn-primary" style={{ padding: '12px 24px', fontSize: 14 }}>
           <Home size={16} /> Go Home
         </Link>
@@ -31,28 +31,54 @@ export const NotFoundPage: React.FC = () => (
   </div>
 );
 
-export const ForbiddenPage: React.FC = () => (
-  <div style={{ background: 'var(--bg)', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ maxWidth: 460 }}>
-      <div style={{ marginBottom: 24 }}>
-        <AmbitionLogo variant="primary" size={48} showTagline={true} />
-      </div>
-      <h1 style={{ fontSize: '4.5rem', fontWeight: 900, fontFamily: 'var(--font-display)', color: 'var(--danger)', lineHeight: 1 }}>
-        403
-      </h1>
-      <h2 style={{ fontSize: '1.5rem', color: 'var(--text)', fontWeight: 700, marginTop: 8, marginBottom: 12 }}>
-        Access Forbidden
-      </h2>
-      <p style={{ color: 'var(--text-muted)', fontSize: '0.95rem', lineHeight: 1.7, marginBottom: 32 }}>
-        You do not have administrative permissions to view this section. Please contact your system administrator.
-      </p>
-      <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
-        <Link to="/student" className="btn-primary" style={{ padding: '12px 24px', fontSize: 14 }}>
-          <Home size={16} /> Student Dashboard
-        </Link>
-      </div>
-    </motion.div>
-  </div>
-);
+interface ForbiddenProps {
+  variant?: 'student-to-admin' | 'admin-to-student';
+}
+
+export const ForbiddenPage: React.FC<ForbiddenProps> = ({ variant = 'student-to-admin' }) => {
+  const isAdminBlocked = variant === 'admin-to-student';
+
+  return (
+    <div style={{ background: 'var(--bg)', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="card"
+        style={{ maxWidth: 480, padding: '44px 36px', border: '1px solid rgba(239,68,68,0.35)' }}
+      >
+        <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'center' }}>
+          <AmbitionLogo variant="primary" size={42} showTagline={false} />
+        </div>
+        <div style={{
+          width: 68, height: 68, borderRadius: '50%',
+          background: 'rgba(239,68,68,0.14)', border: '1px solid rgba(239,68,68,0.35)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          margin: '0 auto 18px',
+        }}>
+          {isAdminBlocked ? <Lock size={30} color="#EF4444" /> : <ShieldAlert size={30} color="#EF4444" />}
+        </div>
+        <span className="badge badge-danger" style={{ marginBottom: 12 }}>403 • STRICT ROLE ISOLATION</span>
+        <h2 style={{ fontSize: '1.45rem', color: 'var(--text)', fontWeight: 800, fontFamily: 'var(--font-display)', marginTop: 8, marginBottom: 12 }}>
+          {isAdminBlocked ? 'Student Portal Restricted' : 'Admin Portal Restricted'}
+        </h2>
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.94rem', lineHeight: 1.7, marginBottom: 28 }}>
+          {isAdminBlocked
+            ? 'You are signed in as Master Admin. For strict security & separation, Admin accounts cannot access or switch into the Student portal.'
+            : 'You are signed in as a Student. Only authorized Administrators can access the Admin Control Panel.'}
+        </p>
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+          <Link
+            to={isAdminBlocked ? '/admin' : '/student'}
+            className="btn-primary"
+            style={{ padding: '12px 24px', fontSize: 14 }}
+          >
+            <Home size={16} />
+            {isAdminBlocked ? 'Return to Admin Panel' : 'Return to Student Dashboard'}
+          </Link>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
 
 export default NotFoundPage;

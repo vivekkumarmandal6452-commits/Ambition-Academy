@@ -41,12 +41,15 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
-// Handle auth errors
+// Handle auth errors — ONLY clear session on explicit 401 from /api/auth/*
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response?.status === 401 && !window.location.pathname.includes('/login')) {
+    const status = error.response?.status;
+    const url = String(error.config?.url || '');
+    if (status === 401 && url.includes('/api/auth/me') && !window.location.pathname.includes('/login')) {
       localStorage.removeItem('ambition_token');
+      localStorage.removeItem('ambition_profile_cache');
       try { await supabase.auth.signOut(); } catch {}
     }
     return Promise.reject(error);

@@ -127,10 +127,14 @@ export interface LiveClass {
   description?: string;
   provider?: string;
   meeting_url: string;
+  room_name?: string;
   recording_url?: string;
+  drive_file_id?: string;
+  drive_view_url?: string;
   scheduled_at: string;
   duration_minutes: number;
   status: 'scheduled' | 'live' | 'completed' | 'cancelled';
+  quality?: '1080p' | '720p' | '480p';
   batches?: { title: string; slug: string };
   subjects?: { name: string };
   profiles?: { name: string; avatar_url?: string };

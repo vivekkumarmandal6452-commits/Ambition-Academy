@@ -16,6 +16,8 @@ import notificationRoutes from './routes/notifications';
 import adminRoutes from './routes/admin';
 import galleryRoutes from './routes/gallery';
 import aiRoutes from './ai/ai.routes';
+import driveRoutes from './routes/drive';
+import publicContentRoutes from './routes/publicContent';
 import { errorHandler, notFoundHandler } from './middleware/error';
 
 dotenv.config();
@@ -50,8 +52,8 @@ app.use((req, res, next) => {
 });
 
 // ──────────────── BODY & LOGGING ────────────────
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '150mb' }));
+app.use(express.urlencoded({ extended: true, limit: '150mb' }));
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
 
 // ──────────────── HEALTH CHECK ────────────────
@@ -71,6 +73,8 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/gallery', galleryRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/drive', driveRoutes);
+app.use('/api/content', publicContentRoutes);
 
 // ──────────────── ERROR HANDLING ────────────────
 app.use(notFoundHandler);

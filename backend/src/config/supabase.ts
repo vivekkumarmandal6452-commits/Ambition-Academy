@@ -3,17 +3,28 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-const supabaseUrl = process.env.SUPABASE_URL!;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+const rawUrl = process.env.SUPABASE_URL || '';
+const rawServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-if (!supabaseUrl || !supabaseServiceKey) {
-  console.warn('⚠️  Supabase credentials not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env');
+export const isSupabaseConfigured = () =>
+  Boolean(rawUrl) &&
+  Boolean(rawServiceKey) &&
+  rawUrl.startsWith('http') &&
+  !rawUrl.includes('your-project') &&
+  !rawServiceKey.includes('your-supabase');
+
+if (!isSupabaseConfigured()) {
+  console.warn('ℹ️  Running in Local Persistent JSON Store mode (Supabase env vars not set).');
 }
 
 // Admin client — NEVER expose this to the frontend
-export const supabaseAdmin = createClient(supabaseUrl || '', supabaseServiceKey || '', {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-});
+export const supabaseAdmin = createClient(
+  isSupabaseConfigured() ? rawUrl : 'https://placeholder.supabase.co',
+  isSupabaseConfigured() ? rawServiceKey : 'placeholder-service-role-key',
+  {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  }
+);

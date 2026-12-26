@@ -3,6 +3,8 @@ import { supabaseAdmin } from '../config/supabase';
 import { AuthUser } from '../types';
 import { verifyToken } from '../utils/jwt';
 
+const CANONICAL_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'ambitionacademy00@gmail.com').trim().toLowerCase();
+
 // Extend Express Request type
 declare global {
   namespace Express {
@@ -11,6 +13,16 @@ declare global {
     }
   }
 }
+
+const resolveRole = (email: string, claimedRole?: string, userId?: string): 'student' | 'instructor' | 'admin' => {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (cleanEmail === CANONICAL_ADMIN_EMAIL || userId === 'admin_master_001') {
+    return 'admin';
+  }
+  if (claimedRole === 'admin') return 'admin';
+  if (claimedRole === 'instructor') return 'instructor';
+  return 'student';
+};
 
 export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -22,56 +34,47 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
 
     const token = authHeader.split(' ')[1];
 
-    // 1. Try backend JWT verification
+    // 1. Verify signed backend JWT strictly
     const decodedJwt = verifyToken(token);
     if (decodedJwt && decodedJwt.sub) {
-      const email = (decodedJwt.email || '').toLowerCase();
-      const isAdmin = email === 'ambitionacademy00@gmail.com' || decodedJwt.role === 'admin' || decodedJwt.sub === 'admin_master_001';
-
+      const email = (decodedJwt.email || '').trim().toLowerCase();
       req.user = {
         id: decodedJwt.sub,
-        email: decodedJwt.email || '',
-        role: isAdmin ? 'admin' : (decodedJwt.role || 'student'),
+        email,
+        role: resolveRole(email, decodedJwt.role, decodedJwt.sub),
         name: decodedJwt.name,
       };
       return next();
     }
 
-    // 2. Try Supabase Token verification
-    const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
+    // 2. Verify Supabase token if configured
+    if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.SUPABASE_SERVICE_ROLE_KEY.includes('your-supabase')) {
+      const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
+      if (!error && user) {
+        const email = (user.email || '').trim().toLowerCase();
+        const { data: profile } = await supabaseAdmin
+          .from('profiles')
+          .select('id, email, name, role, is_active')
+          .eq('id', user.id)
+          .single();
 
-    if (!error && user) {
-      const email = (user.email || '').toLowerCase();
-      const { data: profile } = await supabaseAdmin
-        .from('profiles')
-        .select('id, email, name, role, is_active')
-        .eq('id', user.id)
-        .single();
+        if (profile && profile.is_active === false) {
+          res.status(403).json({ success: false, error: 'Account has been deactivated by administrator.' });
+          return;
+        }
 
-      const isAdmin = email === 'ambitionacademy00@gmail.com' || profile?.role === 'admin' || user.id === 'admin_master_001';
-
-      req.user = {
-        id: user.id,
-        email: user.email || '',
-        role: isAdmin ? 'admin' : (profile?.role || 'student'),
-        name: profile?.name || user.user_metadata?.name || user.email?.split('@')[0],
-      };
-      return next();
-    }
-
-    // If token decoding as local token fails, check if token itself represents master admin
-    if (token === 'admin_master_token_001') {
-      req.user = {
-        id: 'admin_master_001',
-        email: 'ambitionacademy00@gmail.com',
-        role: 'admin',
-        name: 'Ambition Admin',
-      };
-      return next();
+        req.user = {
+          id: user.id,
+          email,
+          role: resolveRole(email, profile?.role, user.id),
+          name: profile?.name || user.user_metadata?.name || email.split('@')[0],
+        };
+        return next();
+      }
     }
 
     res.status(401).json({ success: false, error: 'Invalid or expired authentication token' });
-  } catch (err) {
+  } catch {
     res.status(500).json({ success: false, error: 'Authentication error' });
   }
 };
@@ -86,36 +89,33 @@ export const optionalAuth = async (req: Request, res: Response, next: NextFuncti
     const token = authHeader.split(' ')[1];
     const decodedJwt = verifyToken(token);
     if (decodedJwt && decodedJwt.sub) {
-      const email = (decodedJwt.email || '').toLowerCase();
-      const isAdmin = email === 'ambitionacademy00@gmail.com' || decodedJwt.role === 'admin' || decodedJwt.sub === 'admin_master_001';
-
+      const email = (decodedJwt.email || '').trim().toLowerCase();
       req.user = {
         id: decodedJwt.sub,
-        email: decodedJwt.email || '',
-        role: isAdmin ? 'admin' : (decodedJwt.role || 'student'),
+        email,
+        role: resolveRole(email, decodedJwt.role, decodedJwt.sub),
         name: decodedJwt.name,
       };
       return next();
     }
 
-    const { data: { user } } = await supabaseAdmin.auth.getUser(token);
+    if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.SUPABASE_SERVICE_ROLE_KEY.includes('your-supabase')) {
+      const { data: { user } } = await supabaseAdmin.auth.getUser(token);
+      if (user) {
+        const email = (user.email || '').trim().toLowerCase();
+        const { data: profile } = await supabaseAdmin
+          .from('profiles')
+          .select('id, email, name, role, is_active')
+          .eq('id', user.id)
+          .single();
 
-    if (user) {
-      const email = (user.email || '').toLowerCase();
-      const { data: profile } = await supabaseAdmin
-        .from('profiles')
-        .select('id, email, name, role, is_active')
-        .eq('id', user.id)
-        .single();
-
-      const isAdmin = email === 'ambitionacademy00@gmail.com' || profile?.role === 'admin' || user.id === 'admin_master_001';
-
-      req.user = {
-        id: user.id,
-        email: user.email || '',
-        role: isAdmin ? 'admin' : (profile?.role || 'student'),
-        name: profile?.name || user.user_metadata?.name || user.email?.split('@')[0],
-      };
+        req.user = {
+          id: user.id,
+          email,
+          role: resolveRole(email, profile?.role, user.id),
+          name: profile?.name || user.user_metadata?.name || email.split('@')[0],
+        };
+      }
     }
 
     next();
