@@ -269,29 +269,37 @@ const AdminContentManagerPage: React.FC<Props> = ({ defaultTab = 'classes' }) =>
                   )}
                 </div>
                 <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {cls.status !== 'live' ? (
                       <button
                         onClick={async () => {
                           await api.put(`/api/admin/classes/${cls.id}`, { status: 'live' });
                           setClasses(p => p.map(c => c.id === cls.id ? { ...c, status: 'live' } : c));
-                          toast.success('Class is now LIVE!');
+                          toast.success('Class is now LIVE! Click "Start Teaching" to open classroom.');
                         }}
                         style={{ background: '#EF4444', color: 'white', borderRadius: 8, padding: '6px 10px', fontSize: 11, fontWeight: 700 }}
                       >
                         Go Live
                       </button>
                     ) : (
-                      <button
-                        onClick={async () => {
-                          await api.put(`/api/admin/classes/${cls.id}`, { status: 'completed' });
-                          setClasses(p => p.map(c => c.id === cls.id ? { ...c, status: 'completed' } : c));
-                          toast.success('Class ended');
-                        }}
-                        style={{ background: 'var(--card-raised)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', fontSize: 11, fontWeight: 700 }}
-                      >
-                        End
-                      </button>
+                      <>
+                        <Link
+                          to={`/admin/live-studio?classId=${cls.id}`}
+                          style={{ background: 'linear-gradient(135deg, #EF4444, #DC2626)', color: 'white', borderRadius: 8, padding: '6px 11px', fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+                        >
+                          <Radio size={12} /> Start Teaching
+                        </Link>
+                        <button
+                          onClick={async () => {
+                            await api.put(`/api/admin/classes/${cls.id}`, { status: 'completed' });
+                            setClasses(p => p.map(c => c.id === cls.id ? { ...c, status: 'completed' } : c));
+                            toast.success('Class ended');
+                          }}
+                          style={{ background: 'var(--card-raised)', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 8, padding: '6px 10px', fontSize: 11, fontWeight: 700 }}
+                        >
+                          End
+                        </button>
+                      </>
                     )}
                     <button
                       onClick={() => { setRecordingModalClass(cls); setDriveUrlInput(cls.drive_view_url || cls.recording_url || ''); }}

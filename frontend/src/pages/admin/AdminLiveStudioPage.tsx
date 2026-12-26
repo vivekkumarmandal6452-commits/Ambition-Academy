@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Radio, Video, VideoOff, Mic, MicOff, Monitor, Square,
@@ -31,6 +32,7 @@ interface Poll {
 }
 
 const AdminLiveStudioPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
   const [classes, setClasses] = useState<LiveClass[]>([]);
   const [activeClass, setActiveClass] = useState<LiveClass | null>(null);
   const [studioMode, setStudioMode] = useState<'recorder' | 'jitsi' | 'youtube'>('recorder');
@@ -107,8 +109,16 @@ const AdminLiveStudioPage: React.FC = () => {
       if (clsRes.status === 'fulfilled') {
         const list = clsRes.value.data?.data || [];
         setClasses(list);
-        const liveFirst = list.find((c: LiveClass) => c.status === 'live') || list[0] || null;
-        if (liveFirst) setActiveClass(liveFirst);
+        const paramId = searchParams.get('classId');
+        const target = (paramId && list.find((c: LiveClass) => c.id === paramId))
+          || list.find((c: LiveClass) => c.status === 'live')
+          || list[0]
+          || null;
+        if (target) {
+          setActiveClass(target);
+          if (target.platform === 'youtube') setStudioMode('youtube');
+          else setStudioMode('jitsi');
+        }
       }
       if (drvRes.status === 'fulfilled' && drvRes.value.data?.data) {
         setDriveConfig(drvRes.value.data.data);
@@ -255,6 +265,61 @@ const AdminLiveStudioPage: React.FC = () => {
       toast.success('Recording started!');
     } catch (err: any) {
       toast.error(err?.message || 'Could not start recording');
+    }
+  };
+
+  // 1-click record while teaching inside Jitsi / YouTube tab (captures screen + mic audio -> Drive vault!)
+  const startTabRecording = async () => {
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { ...getQualityConstraints() } as any,
+        audio: true,
+      });
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        micStream.getAudioTracks().forEach(t => displayStream.addTrack(t));
+      } catch {}
+
+      mediaStreamRef.current = displayStream;
+      displayStream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (recorderRef.current && recorderRef.current.state !== 'inactive') stopRecording();
+        stopAllMedia();
+      });
+
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+        ? 'video/webm;codecs=vp9,opus'
+        : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+        ? 'video/webm;codecs=vp8,opus'
+        : 'video/webm';
+
+      const recorder = new MediaRecorder(displayStream, {
+        mimeType,
+        videoBitsPerSecond: quality === '1080p' ? 5_000_000 : quality === '720p' ? 3_000_000 : 1_500_000,
+        audioBitsPerSecond: 128_000,
+      });
+      chunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(chunksRef.current, { type: 'video/webm' });
+        if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+        setRecordedBlob(blob);
+        setRecordedUrl(URL.createObjectURL(blob));
+        toast.success(`Recording saved (${(blob.size / (1024 * 1024)).toFixed(1)} MB)! Scroll down to Upload/Download for Google Drive.`);
+      };
+      recorder.start(1000);
+      recorderRef.current = recorder;
+      setIsRecording(true);
+      setIsPaused(false);
+      setRecSeconds(0);
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      timerRef.current = window.setInterval(() => setRecSeconds(s => s + 1), 1000);
+      toast.success('Recording this class tab! Pick this browser tab & tick "Share tab audio".');
+    } catch {
+      toast.error('Recording cancelled or screen permission denied.');
     }
   };
 
@@ -560,7 +625,7 @@ const AdminLiveStudioPage: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="card" style={{ overflow: 'hidden', padding: 0, border: isRecording ? '2px solid #EF4444' : '1px solid var(--border)' }}>
               {/* Stage Header */}
-              <div style={{ padding: '10px 16px', background: 'var(--card-raised)', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ padding: '10px 16px', background: 'var(--card-raised)', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   {isRecording && (
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#EF4444', color: 'white', fontSize: 11, fontWeight: 800, padding: '3px 10px', borderRadius: 100 }}>
@@ -571,7 +636,20 @@ const AdminLiveStudioPage: React.FC = () => {
                     {activeClass?.title || 'Select or Create a Live Class'}
                   </span>
                 </div>
-                <span style={{ color: 'var(--primary-light)', fontSize: 11, fontWeight: 700 }}>{quality} HD</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {studioMode !== 'recorder' && (
+                    !isRecording ? (
+                      <button onClick={startTabRecording} style={{ background: '#EF4444', color: 'white', padding: '5px 12px', borderRadius: 8, fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        ● Record This Class
+                      </button>
+                    ) : (
+                      <button onClick={() => { stopRecording(); stopAllMedia(); }} style={{ background: '#334155', color: 'white', padding: '5px 12px', borderRadius: 8, fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <Square size={11} /> Stop Recording ({formatTimer(recSeconds)})
+                      </button>
+                    )
+                  )}
+                  <span style={{ color: 'var(--primary-light)', fontSize: 11, fontWeight: 700 }}>{quality} HD</span>
+                </div>
               </div>
 
               {/* Stage Viewport */}
