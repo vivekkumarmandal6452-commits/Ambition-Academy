@@ -366,7 +366,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { name, phone, education, bio, avatar_url } = req.body || {};
     const updates = { name: name || user.name, phone, education, bio, avatar_url, updated_at: new Date().toISOString() };
     const local = store.users.get(user.id);
-    if (local) store.users.set(user.id, { ...local, ...updates });
+    if (local) {
+      store.users.set(user.id, { ...local, ...updates });
+      persistStore();
+    }
     if (supabase) {
       try { await supabase.from('profiles').update(updates).eq('id', user.id); } catch {}
     }
@@ -416,7 +419,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.json({ success: true, data: { enrolled: Boolean(enr), enrollment: enr || null } });
   }
   if (parts[0] === 'batches' && parts[1] && req.method === 'GET') {
-    const found = store.batches.find((b: any) => b.slug === parts[1] || b.id === parts[1]);
+    let found = store.batches.find((b: any) => b.slug === parts[1] || b.id === parts[1]);
+    if (!found && supabase) {
+      try {
+        const { data } = await supabase.from('batches').select('*, categories(name)').or(`slug.eq.${parts[1]},id.eq.${parts[1]}`).single();
+        if (data) found = data;
+      } catch {}
+    }
     if (!found) return res.status(404).json({ success: false, error: 'Batch not found' });
     return res.json({ success: true, data: found });
   }
@@ -439,6 +448,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const enr = { id: `enr_${Date.now()}`, student_id: user.id, batch_id: batch.id, status: 'active', payment_status: isFree ? 'free' : 'paid', amount_paid: isFree ? 0 : Number(batch.price), enrolled_at: new Date().toISOString(), batch, batches: batch };
     store.enrollments.unshift(enr);
     batch.enrolled_count = (batch.enrolled_count || 0) + 1;
+    persistStore();
     return res.status(201).json({ success: true, data: { enrollment: enr, requires_payment: false }, message: 'Enrolled!' });
   }
 
@@ -462,6 +472,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!text) return res.status(400).json({ success: false, error: 'Empty message' });
       const msg = { id: `msg_${Date.now()}`, class_id: cid, user_id: user.id, user_name: user.name, role: user.role, text: text.slice(0, 600), created_at: new Date().toISOString() };
       store.chat[cid].push(msg);
+      persistStore();
       return res.status(201).json({ success: true, data: msg });
     }
   }
@@ -476,6 +487,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       store.polls[cid].forEach((p: any) => { p.is_active = false; });
       const poll = { id: `poll_${Date.now()}`, class_id: cid, question, options: (['A', 'B', 'C', 'D'] as const).map(l => ({ label: l, text: options?.[l] || `Option ${l}`, votes: 0 })), correct_option, voters: {}, is_active: true, created_at: new Date().toISOString() };
       store.polls[cid].unshift(poll);
+      persistStore();
       return res.status(201).json({ success: true, data: poll });
     }
     if (req.method === 'POST' && parts[4] === 'vote') {
@@ -538,6 +550,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const now = new Date().toISOString();
     const d = { id: `dbt_${Date.now()}`, student_id: user.id, student_name: user.name, student_email: user.email, title: req.body?.title, description: req.body?.description, subject_name: req.body?.subject_name || 'General', batch_name: req.body?.batch_name || 'General', status: 'pending', answers: [], created_at: now, updated_at: now };
     store.doubts.unshift(d);
+    persistStore();
     return res.status(201).json({ success: true, data: d });
   }
   if (route === 'notifications/announcements' && req.method === 'GET') return res.json({ success: true, data: store.announcements });
@@ -715,12 +728,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     if (route === 'admin/categories') return res.json({ success: true, data: [{ id: 'cat_jee', name: 'JEE', slug: 'jee' }, { id: 'cat_neet', name: 'NEET', slug: 'neet' }, { id: 'cat_foundation', name: 'Foundation', slug: 'foundation' }] });
 
-    // ADMIN BATCHES
-    if (route === 'admin/batches' && req.method === 'GET') return res.json({ success: true, data: store.batches, pagination: { page: 1, limit: 50, total: store.batches.length, totalPages: 1 } });
+    // ADMIN BATCHES (syncs with Supabase when configured)
+    if (route === 'admin/batches' && req.method === 'GET') {
+      let list = [...store.batches];
+      if (supabase) {
+        try {
+          const { data } = await supabase.from('batches').select('*, categories(name)').order('created_at', { ascending: false });
+          if (data && data.length > 0) {
+            const dbSlugs = new Set(data.map((d: any) => d.slug || d.id));
+            list = [...data, ...store.batches.filter((b: any) => !dbSlugs.has(b.slug) && !dbSlugs.has(b.id))];
+          }
+        } catch {}
+      }
+      return res.json({ success: true, data: list, pagination: { page: 1, limit: 50, total: list.length, totalPages: 1 } });
+    }
     if (route === 'admin/batches' && req.method === 'POST') {
       const b = req.body || {};
       const title = b.title || 'New Batch';
-      const batch = { ...b, id: `batch_${Date.now()}`, title, slug: b.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), price: Number(b.price) || 0, original_price: Number(b.original_price) || 0, enrolled_count: 0, status: b.status || 'active', created_at: new Date().toISOString() };
+      const slug = b.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `batch-${Date.now()}`;
+      let batch: any = { ...b, id: `batch_${Date.now()}`, title, slug, price: Number(b.price) || 0, original_price: Number(b.original_price) || 0, enrolled_count: 0, status: b.status || 'active', created_at: new Date().toISOString() };
+      if (supabase) {
+        try {
+          const { data } = await supabase.from('batches').insert({
+            title,
+            slug,
+            description: b.description || null,
+            thumbnail_url: b.thumbnail_url || null,
+            target_exam: b.target_exam || null,
+            level: ['beginner', 'intermediate', 'advanced'].includes(b.level) ? b.level : 'beginner',
+            price: Number(b.price) || 0,
+            original_price: b.original_price ? Number(b.original_price) : null,
+            status: ['draft', 'upcoming', 'active', 'completed', 'archived'].includes(b.status) ? b.status : 'active',
+            is_featured: Boolean(b.is_featured),
+            enrolled_count: 0,
+          }).select().single();
+          if (data) batch = { ...batch, ...data };
+        } catch {}
+      }
       store.batches.unshift(batch);
       persistStore();
       return res.status(201).json({ success: true, data: batch });
@@ -728,11 +772,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (parts[1] === 'batches' && parts[2] && req.method === 'PUT') {
       const idx = store.batches.findIndex((b: any) => b.id === parts[2]);
       if (idx !== -1) { store.batches[idx] = { ...store.batches[idx], ...(req.body || {}) }; persistStore(); }
+      if (supabase) {
+        try { await supabase.from('batches').update({ ...(req.body || {}), updated_at: new Date().toISOString() }).eq('id', parts[2]); } catch {}
+      }
       return res.json({ success: true, data: store.batches[idx] || req.body });
     }
     if (parts[1] === 'batches' && parts[2] && req.method === 'DELETE') {
       store.batches = store.batches.filter((b: any) => b.id !== parts[2]);
       persistStore();
+      if (supabase) {
+        try { await supabase.from('batches').delete().eq('id', parts[2]); } catch {}
+      }
       return res.json({ success: true });
     }
 
@@ -784,10 +834,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'admin/study-materials' && req.method === 'POST') {
       const m = { ...(req.body || {}), id: `mat_${Date.now()}`, created_at: new Date().toISOString() };
       store.notes.unshift(m);
+      persistStore();
       return res.status(201).json({ success: true, data: m });
     }
     if (parts[1] === 'study-materials' && parts[2] && req.method === 'DELETE') {
       store.notes = store.notes.filter((m: any) => m.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -796,21 +848,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'admin/subjects' && req.method === 'POST') {
       const s = { ...(req.body || {}), id: `subj_${Date.now()}`, chapters: [], created_at: new Date().toISOString() };
       store.subjects.push(s);
+      persistStore();
       return res.status(201).json({ success: true, data: s });
     }
     if (route === 'admin/chapters' && req.method === 'POST') {
       const s = store.subjects.find((x: any) => x.id === req.body?.subject_id);
       if (!s) return res.status(404).json({ success: false, error: 'Subject not found' });
       s.chapters.push({ id: `chap_${Date.now()}`, title: req.body?.title, order_index: s.chapters.length + 1 });
+      persistStore();
       return res.status(201).json({ success: true, data: s });
     }
     if (parts[1] === 'subjects' && parts[3] === 'chapters' && req.method === 'DELETE') {
       const s = store.subjects.find((x: any) => x.id === parts[2]);
-      if (s) s.chapters = s.chapters.filter((c: any) => c.id !== parts[4]);
+      if (s) { s.chapters = s.chapters.filter((c: any) => c.id !== parts[4]); persistStore(); }
       return res.json({ success: true });
     }
     if (parts[1] === 'subjects' && parts[2] && req.method === 'DELETE') {
       store.subjects = store.subjects.filter((s: any) => s.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -819,10 +874,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'admin/tests' && req.method === 'POST') {
       const d = { ...(req.body || {}), id: `dpp_${Date.now()}`, created_at: new Date().toISOString() };
       store.dpps.unshift(d);
+      persistStore();
       return res.status(201).json({ success: true, data: d });
     }
     if (parts[1] === 'tests' && parts[2] && req.method === 'DELETE') {
       store.dpps = store.dpps.filter((d: any) => d.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -831,10 +888,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'admin/announcements' && req.method === 'POST') {
       const a = { ...(req.body || {}), id: `ann_${Date.now()}`, published_by: user.name, created_at: new Date().toISOString() };
       store.announcements.unshift(a);
+      persistStore();
       return res.status(201).json({ success: true, data: a });
     }
     if (parts[1] === 'announcements' && parts[2] && req.method === 'DELETE') {
       store.announcements = store.announcements.filter((a: any) => a.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -845,15 +904,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!d) return res.status(404).json({ success: false, error: 'Doubt not found' });
       d.answers.push({ id: `ans_${Date.now()}`, answered_by: user.name, answer_text: req.body?.answer_text, created_at: new Date().toISOString() });
       d.status = 'answered';
+      persistStore();
       return res.status(201).json({ success: true, data: d });
     }
     if (parts[1] === 'doubts' && parts[3] === 'status' && req.method === 'PUT') {
       const d = store.doubts.find((x: any) => x.id === parts[2]);
-      if (d) d.status = req.body?.status || 'resolved';
+      if (d) { d.status = req.body?.status || 'resolved'; persistStore(); }
       return res.json({ success: true, data: d });
     }
     if (parts[1] === 'doubts' && parts[2] && req.method === 'DELETE') {
       store.doubts = store.doubts.filter((x: any) => x.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -861,10 +922,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'admin/gallery' && req.method === 'POST') {
       const p = { ...(req.body || {}), id: `gal_${Date.now()}`, created_at: new Date().toISOString() };
       store.gallery.unshift(p);
+      persistStore();
       return res.status(201).json({ success: true, data: p });
     }
     if (parts[1] === 'gallery' && parts[2] && req.method === 'DELETE') {
       store.gallery = store.gallery.filter((x: any) => x.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -872,6 +935,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (route === 'admin/settings' && req.method === 'GET') return res.json({ success: true, data: { ...store.settings, drive_auth: getDriveAuthStatus() } });
     if (route === 'admin/settings' && req.method === 'PUT') {
       store.settings = { ...store.settings, ...(req.body || {}), strict_role_isolation: true, updated_at: new Date().toISOString() };
+      persistStore();
       return res.json({ success: true, data: { ...store.settings, drive_auth: getDriveAuthStatus() } });
     }
 
