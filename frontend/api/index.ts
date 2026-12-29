@@ -2,6 +2,9 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import jwt from 'jsonwebtoken';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import fs from 'fs';
+
+const TMP_STORE_FILE = '/tmp/ambition_academy_store.json';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'ambition-academy-super-secret-jwt-key-2026';
 const CANONICAL_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'ambitionacademy00@gmail.com').trim().toLowerCase();
@@ -15,39 +18,67 @@ const isSupabaseReady = () =>
 
 const supabase = isSupabaseReady() ? createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY) : null;
 
-// ─── ZERO FAKE DATA CLEAN STORES (persisted in Supabase when configured) ───
+// ─── ZERO FAKE DATA CLEAN STORES (persisted in Supabase when configured, /tmp fallback on warm containers) ───
 const g = globalThis as any;
+const defaultStore = () => ({
+  users: new Map<string, any>(),
+  batches: [] as any[],
+  enrollments: [] as any[],
+  classes: [] as any[],
+  lectures: [] as any[],
+  subjects: [] as any[],
+  notes: [] as any[],
+  dpps: [] as any[],
+  doubts: [] as any[],
+  announcements: [] as any[],
+  gallery: [] as any[],
+  chat: {} as Record<string, any[]>,
+  polls: {} as Record<string, any[]>,
+  hands: {} as Record<string, any[]>,
+  settings: {
+    academy_name: 'Ambition Academy',
+    tagline: 'Learn. Achieve. Go Beyond.',
+    google_drive_folder_id: DEFAULT_DRIVE_FOLDER_ID,
+    google_drive_folder_url: `https://drive.google.com/drive/folders/${DEFAULT_DRIVE_FOLDER_ID}?usp=sharing`,
+    auto_publish_recording: true,
+    default_live_platform: 'jitsi',
+    default_stream_quality: '1080p',
+    jitsi_domain: 'meet.jit.si',
+    strict_role_isolation: true,
+    updated_at: new Date().toISOString(),
+  },
+});
+
 if (!g.__ambitionStore) {
-  g.__ambitionStore = {
-    users: new Map<string, any>(),
-    batches: [] as any[],
-    enrollments: [] as any[],
-    classes: [] as any[],
-    lectures: [] as any[],
-    subjects: [] as any[],
-    notes: [] as any[],
-    dpps: [] as any[],
-    doubts: [] as any[],
-    announcements: [] as any[],
-    gallery: [] as any[],
-    chat: {} as Record<string, any[]>,
-    polls: {} as Record<string, any[]>,
-    hands: {} as Record<string, any[]>,
-    settings: {
-      academy_name: 'Ambition Academy',
-      tagline: 'Learn. Achieve. Go Beyond.',
-      google_drive_folder_id: DEFAULT_DRIVE_FOLDER_ID,
-      google_drive_folder_url: `https://drive.google.com/drive/folders/${DEFAULT_DRIVE_FOLDER_ID}?usp=sharing`,
-      auto_publish_recording: true,
-      default_live_platform: 'jitsi',
-      default_stream_quality: '1080p',
-      jitsi_domain: 'meet.jit.si',
-      strict_role_isolation: true,
-      updated_at: new Date().toISOString(),
-    },
-  };
+  const s = defaultStore();
+  try {
+    if (fs.existsSync(TMP_STORE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(TMP_STORE_FILE, 'utf-8'));
+      if (Array.isArray(parsed.users)) s.users = new Map(parsed.users);
+      for (const k of ['batches', 'enrollments', 'classes', 'lectures', 'subjects', 'notes', 'dpps', 'doubts', 'announcements', 'gallery'] as const) {
+        if (Array.isArray(parsed[k])) (s as any)[k] = parsed[k];
+      }
+      if (parsed.settings && typeof parsed.settings === 'object') s.settings = { ...s.settings, ...parsed.settings };
+      if (parsed.chat && typeof parsed.chat === 'object') s.chat = parsed.chat;
+      if (parsed.polls && typeof parsed.polls === 'object') s.polls = parsed.polls;
+      if (parsed.hands && typeof parsed.hands === 'object') s.hands = parsed.hands;
+    }
+  } catch {}
+  g.__ambitionStore = s;
 }
 const store = g.__ambitionStore;
+
+function persistStore() {
+  try {
+    const payload = {
+      ...store,
+      users: Array.from(store.users.entries()),
+    };
+    fs.writeFileSync(TMP_STORE_FILE, JSON.stringify(payload), 'utf-8');
+  } catch {}
+}
+
+const getStorageMode = () => (supabase ? 'supabase' : 'ephemeral_memory');
 
 // ─── DRIVE HELPERS ──────────────────────────────────────────────────────────
 const extractDriveFileId = (url: string): string | null => {
@@ -224,7 +255,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // ─── HEALTH ─────────────────────────────────────────────────────────────
   if (route === 'health') {
-    return res.json({ success: true, status: 'Ambition Academy API running on Vercel', supabase: Boolean(supabase), timestamp: new Date().toISOString() });
+    return res.json({ success: true, status: 'Ambition Academy API running on Vercel', supabase: Boolean(supabase), storage_mode: getStorageMode(), timestamp: new Date().toISOString() });
+  }
+
+  // ─── AUTH: LOGOUT (NEVER removes user data from store) ──────────────────
+  if (route === 'auth/logout' && req.method === 'POST') {
+    return res.json({ success: true, message: 'Signed out successfully' });
   }
 
   // ─── AUTH: REGISTER (ALWAYS STUDENT) ────────────────────────────────────
@@ -240,8 +276,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try {
         const { data, error } = await supabase.auth.admin.createUser({ email: cleanEmail, password, email_confirm: true, user_metadata: { name: cleanName } });
         if (!error && data?.user) {
-          const profile = { id: data.user.id, email: cleanEmail, name: cleanName, role: 'student', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+          const now = new Date().toISOString();
+          const profile = { id: data.user.id, email: cleanEmail, name: cleanName, role: 'student', is_active: true, created_at: now, updated_at: now };
           await supabase.from('profiles').upsert(profile);
+          store.users.set(profile.id, { ...profile, passwordHash: '', last_login_at: now, login_count: 1 });
+          persistStore();
           return res.status(201).json({ success: true, data: { token: generateToken(profile), user: profile }, message: 'Registration successful' });
         }
       } catch {}
@@ -253,6 +292,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const now = new Date().toISOString();
     const record = { id: `stu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, email: cleanEmail, name: cleanName, passwordHash: hashPassword(String(password)), role: 'student', is_active: true, last_login_at: now, login_count: 1, created_at: now, updated_at: now };
     store.users.set(record.id, record);
+    persistStore();
     const { passwordHash: _, ...profile } = record;
     return res.status(201).json({ success: true, data: { token: generateToken(profile), user: profile }, message: 'Registration successful' });
   }
@@ -277,7 +317,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           if (p && p.is_active === false) return res.status(403).json({ success: false, error: 'Account deactivated' });
           const now = new Date().toISOString();
           const profile = p || { id: data.user.id, email: cleanEmail, name: data.user.user_metadata?.name || cleanEmail.split('@')[0], role: 'student', is_active: true, created_at: now, updated_at: now };
+          try { await supabase.from('profiles').update({ updated_at: now }).eq('id', profile.id); } catch {}
           store.users.set(profile.id, { ...profile, passwordHash: '', last_login_at: now, login_count: ((store.users.get(profile.id)?.login_count) || 0) + 1 });
+          persistStore();
           return res.json({ success: true, data: { token: generateToken(profile), user: profile }, message: 'Login successful' });
         }
       } catch {}
@@ -289,6 +331,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       found.last_login_at = new Date().toISOString();
       found.login_count = (found.login_count || 0) + 1;
       found.updated_at = found.last_login_at;
+      persistStore();
       const { passwordHash: _, ...profile } = found;
       return res.json({ success: true, data: { token: generateToken(profile), user: profile }, message: 'Login successful' });
     }
@@ -531,6 +574,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         lecture = { id: `lec_${Date.now()}`, title: title || updatedClass?.title || 'Recorded Live Class', video_url: previewUrl, drive_file_id: fileId || undefined, subject_name, batch_name, duration_minutes: Number(duration_minutes) || 60, instructor_name: user.name, is_drive_recording: Boolean(fileId), created_at: new Date().toISOString() };
         store.lectures.unshift(lecture);
       }
+      persistStore();
       return res.status(201).json({ success: true, data: { file_id: fileId, preview_url: previewUrl, view_url: viewUrl, updated_class: updatedClass, lecture } });
     }
     if (route === 'drive/upload-recording' && req.method === 'POST') {
@@ -554,9 +598,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     }
 
-    // ADMIN DASHBOARD (REAL ZERO STATS!)
+    // ADMIN DASHBOARD (REAL ZERO STATS, merges Supabase + local /tmp store)
     if (route === 'admin/dashboard') {
-      const students = Array.from(store.users.values()).filter((u: any) => u.role === 'student').map(({ passwordHash: _, ...r }: any) => r);
+      let dbUsers: any[] = [];
+      if (supabase) {
+        try {
+          const { data } = await supabase.from('profiles').select('*').eq('role', 'student').order('created_at', { ascending: false });
+          if (data) dbUsers = data;
+        } catch {}
+      }
+      const localStudents = Array.from(store.users.values()).filter((u: any) => u.role === 'student').map(({ passwordHash: _, ...r }: any) => r);
+      const dbEmails = new Set(dbUsers.map((u: any) => (u.email || '').toLowerCase()));
+      const students = [...dbUsers, ...localStudents.filter((u: any) => !dbEmails.has((u.email || '').toLowerCase()))]
+        .sort((a: any, b: any) => new Date(b.last_login_at || b.updated_at || b.created_at).getTime() - new Date(a.last_login_at || a.updated_at || a.created_at).getTime());
       const revenue = store.enrollments.filter((e: any) => e.payment_status === 'paid').reduce((s: number, e: any) => s + (e.amount_paid || 0), 0);
       return res.json({
         success: true,
@@ -577,11 +631,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           upcoming_classes: store.classes.filter((c: any) => c.status === 'live' || c.status === 'scheduled').slice(0, 6),
           recent_recordings: store.lectures.slice(0, 4),
           drive_status: getDriveAuthStatus(),
+          storage_mode: getStorageMode(),
         },
       });
     }
 
-    // ADMIN USERS (merges Supabase profiles + active in-memory logins, newest login first)
+    // ADMIN USERS (merges Supabase profiles + active logins, newest login first, filterable)
     if (route === 'admin/users' && req.method === 'GET') {
       let dbList: any[] = [];
       if (supabase) {
@@ -592,9 +647,71 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const localList = Array.from(store.users.values()).map(({ passwordHash: _, ...r }: any) => r);
       const dbEmails = new Set(dbList.map((u: any) => (u.email || '').toLowerCase()));
-      const list = [...dbList, ...localList.filter((u: any) => !dbEmails.has((u.email || '').toLowerCase()))]
-        .sort((a: any, b: any) => new Date(b.last_login_at || b.created_at).getTime() - new Date(a.last_login_at || a.created_at).getTime());
-      return res.json({ success: true, data: list, pagination: { page: 1, limit: 50, total: list.length, totalPages: 1 } });
+      let list = [...dbList, ...localList.filter((u: any) => !dbEmails.has((u.email || '').toLowerCase()))]
+        .sort((a: any, b: any) => new Date(b.last_login_at || b.updated_at || b.created_at).getTime() - new Date(a.last_login_at || a.updated_at || a.created_at).getTime());
+      const roleQ = typeof req.query.role === 'string' ? req.query.role.trim().toLowerCase() : '';
+      const searchQ = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+      if (roleQ) list = list.filter((u: any) => (u.role || '').toLowerCase() === roleQ);
+      if (searchQ) list = list.filter((u: any) => (u.name || '').toLowerCase().includes(searchQ) || (u.email || '').toLowerCase().includes(searchQ));
+      return res.json({ success: true, data: list, storage_mode: getStorageMode(), pagination: { page: 1, limit: 50, total: list.length, totalPages: 1 } });
+    }
+    if (parts[1] === 'users' && parts[2] && req.method === 'PUT') {
+      const targetId = parts[2];
+      if (targetId === 'admin_master_001') {
+        return res.status(403).json({ success: false, error: 'Cannot modify Master Admin account' });
+      }
+      const { role, is_active } = req.body || {};
+      const existing = store.users.get(targetId);
+      let updated: any = null;
+      if (existing) {
+        if (role !== undefined) existing.role = role;
+        if (is_active !== undefined) existing.is_active = is_active;
+        existing.updated_at = new Date().toISOString();
+        const { passwordHash: _, ...safe } = existing;
+        updated = safe;
+        persistStore();
+      }
+      if (supabase) {
+        try {
+          const patch: any = { updated_at: new Date().toISOString() };
+          if (role !== undefined) patch.role = role;
+          if (is_active !== undefined) patch.is_active = is_active;
+          const { data } = await supabase.from('profiles').update(patch).eq('id', targetId).select().single();
+          if (data) updated = data;
+        } catch {}
+      }
+      return res.json({ success: true, data: updated || { id: targetId, role, is_active } });
+    }
+    if (parts[1] === 'users' && parts[2] && req.method === 'DELETE') {
+      const targetId = parts[2];
+      if (targetId === 'admin_master_001') {
+        return res.status(403).json({ success: false, error: 'Cannot delete Master Admin account' });
+      }
+      store.users.delete(targetId);
+      persistStore();
+      if (supabase) {
+        try { await supabase.from('profiles').delete().eq('id', targetId); } catch {}
+      }
+      return res.json({ success: true });
+    }
+    if (parts[1] === 'students' && parts[2] && req.method === 'GET') {
+      const sid = parts[2];
+      let profile: any = null;
+      const local = store.users.get(sid);
+      if (local) {
+        const { passwordHash: _, ...safe } = local;
+        profile = safe;
+      }
+      if (supabase) {
+        try {
+          const { data } = await supabase.from('profiles').select('*').eq('id', sid).single();
+          if (data) profile = data;
+        } catch {}
+      }
+      const enrollments = store.enrollments.filter((e: any) => e.student_id === sid);
+      const purchases = enrollments.filter((e: any) => e.payment_status === 'paid');
+      const total_paid = purchases.reduce((s: number, e: any) => s + (e.amount_paid || 0), 0);
+      return res.json({ success: true, data: { profile, enrollments, test_attempts: [], purchases, total_paid, ai_summary: null, ai_test_history: [] } });
     }
     if (route === 'admin/categories') return res.json({ success: true, data: [{ id: 'cat_jee', name: 'JEE', slug: 'jee' }, { id: 'cat_neet', name: 'NEET', slug: 'neet' }, { id: 'cat_foundation', name: 'Foundation', slug: 'foundation' }] });
 
@@ -605,15 +722,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const title = b.title || 'New Batch';
       const batch = { ...b, id: `batch_${Date.now()}`, title, slug: b.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), price: Number(b.price) || 0, original_price: Number(b.original_price) || 0, enrolled_count: 0, status: b.status || 'active', created_at: new Date().toISOString() };
       store.batches.unshift(batch);
+      persistStore();
       return res.status(201).json({ success: true, data: batch });
     }
     if (parts[1] === 'batches' && parts[2] && req.method === 'PUT') {
       const idx = store.batches.findIndex((b: any) => b.id === parts[2]);
-      if (idx !== -1) store.batches[idx] = { ...store.batches[idx], ...(req.body || {}) };
+      if (idx !== -1) { store.batches[idx] = { ...store.batches[idx], ...(req.body || {}) }; persistStore(); }
       return res.json({ success: true, data: store.batches[idx] || req.body });
     }
     if (parts[1] === 'batches' && parts[2] && req.method === 'DELETE') {
       store.batches = store.batches.filter((b: any) => b.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -626,6 +745,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const platform = b.platform || 'jitsi';
       const cls = { ...b, id: `cls_${Date.now()}`, room_name: roomName, meeting_url: b.meeting_url || (platform === 'jitsi' ? `https://meet.jit.si/${roomName}` : ''), platform, quality: b.quality || '1080p', status: b.status || 'scheduled', duration_minutes: Number(b.duration_minutes) || 60, scheduled_at: b.scheduled_at || new Date().toISOString(), created_at: new Date().toISOString() };
       store.classes.unshift(cls);
+      persistStore();
       return res.status(201).json({ success: true, data: cls });
     }
     if (parts[1] === 'classes' && parts[2] && req.method === 'PUT') {
@@ -634,10 +754,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const upd = { ...(req.body || {}) };
       if (upd.recording_url) { upd.drive_file_id = extractDriveFileId(upd.recording_url) || undefined; upd.recording_url = toDrivePreviewUrl(upd.recording_url); }
       store.classes[idx] = { ...store.classes[idx], ...upd };
+      persistStore();
       return res.json({ success: true, data: store.classes[idx] });
     }
     if (parts[1] === 'classes' && parts[2] && req.method === 'DELETE') {
       store.classes = store.classes.filter((c: any) => c.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 
@@ -648,10 +770,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const fid = extractDriveFileId(b.video_url || '');
       const lec = { ...b, id: `lec_${Date.now()}`, video_url: toDrivePreviewUrl(b.video_url || ''), drive_file_id: fid || undefined, is_drive_recording: Boolean(fid), duration_minutes: Number(b.duration_minutes) || 45, created_at: new Date().toISOString() };
       store.lectures.unshift(lec);
+      persistStore();
       return res.status(201).json({ success: true, data: lec });
     }
     if (parts[1] === 'lectures' && parts[2] && req.method === 'DELETE') {
       store.lectures = store.lectures.filter((l: any) => l.id !== parts[2]);
+      persistStore();
       return res.json({ success: true });
     }
 

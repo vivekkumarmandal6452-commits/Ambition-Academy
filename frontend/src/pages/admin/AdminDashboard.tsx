@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import {
   Users, BookOpen, Video, TrendingUp, Zap, BarChart2,
   Image as ImageIcon, Plus, FileText, HelpCircle, Radio,
-  HardDrive, ExternalLink, Megaphone, Layers, TestTube, ShieldCheck, ArrowRight,
+  HardDrive, ExternalLink, Megaphone, Layers, TestTube, ShieldCheck, ArrowRight, AlertTriangle,
 } from 'lucide-react';
 import { adminService } from '../../services';
 import AdminLayout from './AdminLayout';
@@ -16,7 +16,15 @@ const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     document.title = 'Admin Command Center | Ambition Academy';
-    adminService.getDashboard().then(setData).finally(() => setLoading(false));
+    const load = () => adminService.getDashboard().then(setData).finally(() => setLoading(false));
+    load();
+    const timer = window.setInterval(load, 15000);
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, []);
 
   const stats = data?.stats;
@@ -87,6 +95,16 @@ const AdminDashboard: React.FC = () => {
             </a>
           </div>
         </motion.div>
+
+        {/* Ephemeral Storage Notice on Vercel without Supabase */}
+        {data?.storage_mode === 'ephemeral_memory' && (
+          <div className="card" style={{ padding: '14px 18px', marginBottom: 20, display: 'flex', gap: 12, alignItems: 'flex-start', borderLeft: '4px solid #F59E0B', background: 'rgba(245,158,11,0.08)' }}>
+            <AlertTriangle size={18} color="#F59E0B" style={{ flexShrink: 0, marginTop: 2 }} />
+            <p style={{ color: 'var(--text-muted)', fontSize: 12.5, lineHeight: 1.55, margin: 0 }}>
+              <strong style={{ color: '#F59E0B' }}>Database not connected on Vercel:</strong> Add <code>SUPABASE_URL</code> &amp; <code>SUPABASE_SERVICE_ROLE_KEY</code> in Vercel → Settings → Environment Variables, otherwise Vercel serverless restarts can clear student logins, batches, and classes (logout itself never deletes them).
+            </p>
+          </div>
+        )}
 
         {/* Stats Grid */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 16, marginBottom: 28 }}>

@@ -78,6 +78,7 @@ export const getAdminDashboard = async (req: Request, res: Response) => {
       recent_recordings: recentRecordings,
       recent_purchases: recentPurchases,
       drive_status: driveStatus,
+      storage_mode: isSupabaseReady() ? 'supabase' : 'local_disk',
     });
   } catch {
     sendError(res, 'Failed to fetch dashboard data', 500);
@@ -94,13 +95,15 @@ export const getAdminRevenue = async (req: Request, res: Response) => {
 
     // Try to get DB-level paid enrollments too
     let dbPaid: any[] = [];
-    try {
-      const { data } = await supabaseAdmin
-        .from('enrollments')
-        .select('student_id, batch_id, amount_paid, payment_status, enrolled_at')
-        .eq('payment_status', 'paid');
-      if (data) dbPaid = data;
-    } catch {}
+    if (isSupabaseReady()) {
+      try {
+        const { data } = await supabaseAdmin
+          .from('enrollments')
+          .select('student_id, batch_id, amount_paid, payment_status, enrolled_at')
+          .eq('payment_status', 'paid');
+        if (data) dbPaid = data;
+      } catch {}
+    }
 
     const totalDbRevenue = dbPaid.reduce((s, e) => s + (e.amount_paid || 0), 0);
     const totalRevenue = Math.max(localRevenue, totalDbRevenue);
@@ -174,36 +177,46 @@ export const getStudentDetail = async (req: Request, res: Response) => {
     const studentId = String(_sid);
 
     // Profile
-    let profile: any = null;
-    try {
-      const { data } = await supabaseAdmin.from('profiles').select('*').eq('id', studentId).single();
-      profile = data;
-    } catch {}
+    let profile: any = userStore.getById(studentId) || null;
+    if (profile) {
+      const { passwordHash: _, ...safe } = profile;
+      profile = safe;
+    }
+    if (isSupabaseReady()) {
+      try {
+        const { data } = await supabaseAdmin.from('profiles').select('*').eq('id', studentId).single();
+        if (data) profile = data;
+      } catch {}
+    }
 
     // Enrollments
     const localEnrollments = enrollmentStore.getByStudent(studentId);
     let dbEnrollments: any[] = [];
-    try {
-      const { data } = await supabaseAdmin
-        .from('enrollments')
-        .select('*, batches(id, title, target_exam, price)')
-        .eq('student_id', studentId)
-        .order('enrolled_at', { ascending: false });
-      if (data) dbEnrollments = data;
-    } catch {}
+    if (isSupabaseReady()) {
+      try {
+        const { data } = await supabaseAdmin
+          .from('enrollments')
+          .select('*, batches(id, title, target_exam, price)')
+          .eq('student_id', studentId)
+          .order('enrolled_at', { ascending: false });
+        if (data) dbEnrollments = data;
+      } catch {}
+    }
     const dbBatchIds = new Set(dbEnrollments.map((e: any) => e.batch_id));
     const allEnrollments = [...dbEnrollments, ...localEnrollments.filter(e => !dbBatchIds.has(e.batch_id))];
 
     // Test attempts (from Supabase regular tests)
     let testAttempts: any[] = [];
-    try {
-      const { data } = await supabaseAdmin
-        .from('test_attempts')
-        .select('*, tests(title, total_marks)')
-        .eq('student_id', studentId)
-        .order('started_at', { ascending: false });
-      if (data) testAttempts = data;
-    } catch {}
+    if (isSupabaseReady()) {
+      try {
+        const { data } = await supabaseAdmin
+          .from('test_attempts')
+          .select('*, tests(title, total_marks)')
+          .eq('student_id', studentId)
+          .order('started_at', { ascending: false });
+        if (data) testAttempts = data;
+      } catch {}
+    }
 
     // AI Summary
     const aiSummary = aiStore.getStudentAISummary(studentId);
@@ -287,8 +300,18 @@ export const getUsers = async (req: Request, res: Response) => {
     }
 
     const dbEmails = new Set(dbUsers.map(u => (u.email || '').toLowerCase()));
-    const combined = [...dbUsers, ...localUsers.filter(u => !dbEmails.has(u.email.toLowerCase()))];
-    sendPaginated(res, combined.slice(offset, offset + limit), page, limit, combined.length);
+    const combined = [...dbUsers, ...localUsers.filter(u => !dbEmails.has(u.email.toLowerCase()))]
+      .sort((a: any, b: any) =>
+        new Date(b.last_login_at || b.updated_at || b.created_at).getTime() -
+        new Date(a.last_login_at || a.updated_at || a.created_at).getTime()
+      );
+    const total = combined.length;
+    res.json({
+      success: true,
+      data: combined.slice(offset, offset + limit),
+      storage_mode: isSupabaseReady() ? 'supabase' : 'local_disk',
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    });
   } catch {
     const fallback = userStore.getAll();
     sendPaginated(res, fallback, 1, 20, fallback.length);

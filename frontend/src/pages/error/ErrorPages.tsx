@@ -1,8 +1,9 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Home, ArrowLeft, ShieldAlert, Lock } from 'lucide-react';
+import { Home, ArrowLeft, ShieldAlert, Lock, LogOut } from 'lucide-react';
 import AmbitionLogo from '../../components/common/AmbitionLogo';
+import { useAuth } from '../../contexts/AuthContext';
 
 export const NotFoundPage: React.FC = () => (
   <div style={{ background: 'var(--bg)', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
@@ -37,6 +38,18 @@ interface ForbiddenProps {
 
 export const ForbiddenPage: React.FC<ForbiddenProps> = ({ variant = 'student-to-admin' }) => {
   const isAdminBlocked = variant === 'admin-to-student';
+  const { signOut } = useAuth();
+  const navigate = useNavigate();
+  const [signingOut, setSigningOut] = useState(false);
+
+  const handleSwitchAccount = async () => {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      navigate('/login', { replace: true });
+    }
+  };
 
   return (
     <div style={{ background: 'var(--bg)', minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 24, textAlign: 'center' }}>
@@ -64,17 +77,27 @@ export const ForbiddenPage: React.FC<ForbiddenProps> = ({ variant = 'student-to-
         <p style={{ color: 'var(--text-muted)', fontSize: '0.94rem', lineHeight: 1.7, marginBottom: 28 }}>
           {isAdminBlocked
             ? 'You are signed in as Master Admin. For strict security & separation, Admin accounts cannot access or switch into the Student portal.'
-            : 'You are signed in as a Student. Only authorized Administrators can access the Admin Control Panel.'}
+            : 'You are signed in as a Student. Only authorized Administrators can access the Admin Control Panel. Sign out below to log in with your Admin account.'}
         </p>
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'center' }}>
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
           <Link
             to={isAdminBlocked ? '/admin' : '/student'}
             className="btn-primary"
-            style={{ padding: '12px 24px', fontSize: 14 }}
+            style={{ padding: '12px 20px', fontSize: 14 }}
           >
             <Home size={16} />
             {isAdminBlocked ? 'Return to Admin Panel' : 'Return to Student Dashboard'}
           </Link>
+          <button
+            type="button"
+            onClick={handleSwitchAccount}
+            disabled={signingOut}
+            className="btn-secondary"
+            style={{ padding: '12px 20px', fontSize: 14 }}
+          >
+            <LogOut size={16} />
+            {signingOut ? 'Signing out...' : isAdminBlocked ? 'Logout & Student Login' : 'Logout & Admin Login'}
+          </button>
         </div>
       </motion.div>
     </div>

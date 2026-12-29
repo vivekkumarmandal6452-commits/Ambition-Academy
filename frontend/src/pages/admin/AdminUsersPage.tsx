@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Users, Search, RefreshCw, Clock } from 'lucide-react';
+import { Users, Search, RefreshCw, Clock, AlertTriangle } from 'lucide-react';
 import { adminService } from '../../services';
 import { Profile } from '../../types';
 import { TableSkeleton, EmptyState, Avatar } from '../../components/ui';
@@ -15,13 +15,20 @@ const AdminUsersPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [total, setTotal] = useState(0);
+  const [storageMode, setStorageMode] = useState<string>('');
+  const [loadError, setLoadError] = useState<string>('');
 
   useEffect(() => {
     document.title = 'Users & Students | Ambition Academy Admin';
     loadUsers(true);
-    // Auto-refresh every 15s so newly logged-in students appear automatically
+    // Auto-refresh every 15s AND on tab focus so logged-in students appear immediately
     const timer = window.setInterval(() => loadUsers(false), 15000);
-    return () => window.clearInterval(timer);
+    const onFocus = () => loadUsers(false);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [search, roleFilter]);
 
   const loadUsers = async (showSkeleton = false) => {
@@ -32,6 +39,10 @@ const AdminUsersPage: React.FC = () => {
       const list = Array.isArray(res.data) ? res.data : [];
       setUsers(list);
       setTotal(res.pagination?.total ?? list.length);
+      if (res.storage_mode) setStorageMode(res.storage_mode);
+      setLoadError('');
+    } catch (e: any) {
+      setLoadError(e?.message || 'Failed to load user list');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -85,6 +96,22 @@ const AdminUsersPage: React.FC = () => {
             {refreshing ? 'Refreshing...' : 'Refresh List'}
           </button>
         </div>
+
+        {/* Ephemeral Storage Warning (Vercel without Supabase) */}
+        {storageMode === 'ephemeral_memory' && (
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: '14px 16px', marginBottom: 18, borderRadius: 12, background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.4)' }}>
+            <AlertTriangle size={18} color="#F59E0B" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div style={{ fontSize: 12.5, lineHeight: 1.55, color: 'var(--text-muted)' }}>
+              <strong style={{ color: '#F59E0B' }}>Temporary Server Memory Active:</strong> Logout does <strong>not</strong> delete student data, but Vercel restarts/scales serverless containers when <code>SUPABASE_URL</code> &amp; <code>SUPABASE_SERVICE_ROLE_KEY</code> are not set in Vercel Environment Variables. Add Supabase keys in Vercel to save all students, batches, and classes permanently.
+            </div>
+          </div>
+        )}
+
+        {loadError && (
+          <div style={{ padding: '12px 16px', marginBottom: 16, borderRadius: 10, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#FCA5A5', fontSize: 13 }}>
+            {loadError}
+          </div>
+        )}
 
         {/* Filters */}
         <div style={{ display: 'flex', gap: 12, marginBottom: 24, flexWrap: 'wrap' }}>
