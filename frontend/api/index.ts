@@ -251,7 +251,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(409).json({ success: false, error: 'An account with this email already exists' });
     }
     const now = new Date().toISOString();
-    const record = { id: `stu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, email: cleanEmail, name: cleanName, passwordHash: hashPassword(String(password)), role: 'student', is_active: true, created_at: now, updated_at: now };
+    const record = { id: `stu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, email: cleanEmail, name: cleanName, passwordHash: hashPassword(String(password)), role: 'student', is_active: true, last_login_at: now, login_count: 1, created_at: now, updated_at: now };
     store.users.set(record.id, record);
     const { passwordHash: _, ...profile } = record;
     return res.status(201).json({ success: true, data: { token: generateToken(profile), user: profile }, message: 'Registration successful' });
@@ -275,7 +275,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!error && data?.user) {
           const { data: p } = await supabase.from('profiles').select('*').eq('id', data.user.id).single();
           if (p && p.is_active === false) return res.status(403).json({ success: false, error: 'Account deactivated' });
-          const profile = p || { id: data.user.id, email: cleanEmail, name: data.user.user_metadata?.name || cleanEmail.split('@')[0], role: 'student', is_active: true, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+          const now = new Date().toISOString();
+          const profile = p || { id: data.user.id, email: cleanEmail, name: data.user.user_metadata?.name || cleanEmail.split('@')[0], role: 'student', is_active: true, created_at: now, updated_at: now };
+          store.users.set(profile.id, { ...profile, passwordHash: '', last_login_at: now, login_count: ((store.users.get(profile.id)?.login_count) || 0) + 1 });
           return res.json({ success: true, data: { token: generateToken(profile), user: profile }, message: 'Login successful' });
         }
       } catch {}
@@ -284,6 +286,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const found: any = Array.from(store.users.values()).find((u: any) => u.email === cleanEmail && u.passwordHash === hashPassword(String(password)));
     if (found) {
       if (!found.is_active) return res.status(403).json({ success: false, error: 'Account deactivated' });
+      found.last_login_at = new Date().toISOString();
+      found.login_count = (found.login_count || 0) + 1;
+      found.updated_at = found.last_login_at;
       const { passwordHash: _, ...profile } = found;
       return res.json({ success: true, data: { token: generateToken(profile), user: profile }, message: 'Login successful' });
     }
@@ -576,9 +581,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    // ADMIN USERS
+    // ADMIN USERS (merges Supabase profiles + active in-memory logins, newest login first)
     if (route === 'admin/users' && req.method === 'GET') {
-      const list = Array.from(store.users.values()).map(({ passwordHash: _, ...r }: any) => r);
+      let dbList: any[] = [];
+      if (supabase) {
+        try {
+          const { data } = await supabase.from('profiles').select('*').order('created_at', { ascending: false });
+          if (data) dbList = data;
+        } catch {}
+      }
+      const localList = Array.from(store.users.values()).map(({ passwordHash: _, ...r }: any) => r);
+      const dbEmails = new Set(dbList.map((u: any) => (u.email || '').toLowerCase()));
+      const list = [...dbList, ...localList.filter((u: any) => !dbEmails.has((u.email || '').toLowerCase()))]
+        .sort((a: any, b: any) => new Date(b.last_login_at || b.created_at).getTime() - new Date(a.last_login_at || a.created_at).getTime());
       return res.json({ success: true, data: list, pagination: { page: 1, limit: 50, total: list.length, totalPages: 1 } });
     }
     if (route === 'admin/categories') return res.json({ success: true, data: [{ id: 'cat_jee', name: 'JEE', slug: 'jee' }, { id: 'cat_neet', name: 'NEET', slug: 'neet' }, { id: 'cat_foundation', name: 'Foundation', slug: 'foundation' }] });

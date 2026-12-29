@@ -34,7 +34,10 @@ interface Poll {
 const AdminLiveStudioPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [classes, setClasses] = useState<LiveClass[]>([]);
+  const [batches, setBatches] = useState<{ id: string; title: string }[]>([]);
   const [activeClass, setActiveClass] = useState<LiveClass | null>(null);
+  const vaultRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [studioMode, setStudioMode] = useState<'recorder' | 'jitsi' | 'youtube'>('recorder');
   const [quality, setQuality] = useState<'1080p' | '720p' | '480p'>('1080p');
   const [fps, setFps] = useState<30 | 60>(30);
@@ -49,6 +52,7 @@ const AdminLiveStudioPage: React.FC = () => {
   const [newTitle, setNewTitle] = useState('');
   const [newSubject, setNewSubject] = useState('Physics');
   const [newBatch, setNewBatch] = useState('Free Open Class');
+  const [newBatchId, setNewBatchId] = useState('');
   const [youtubeInput, setYoutubeInput] = useState('');
 
   // Media & Recorder state
@@ -102,10 +106,14 @@ const AdminLiveStudioPage: React.FC = () => {
 
   const loadInitial = async () => {
     try {
-      const [clsRes, drvRes] = await Promise.allSettled([
+      const [clsRes, drvRes, batRes] = await Promise.allSettled([
         api.get('/api/classes'),
         api.get('/api/drive/config'),
+        api.get('/api/admin/batches'),
       ]);
+      if (batRes.status === 'fulfilled') {
+        setBatches(batRes.value.data?.data || []);
+      }
       if (clsRes.status === 'fulfilled') {
         const list = clsRes.value.data?.data || [];
         setClasses(list);
@@ -252,7 +260,8 @@ const AdminLiveStudioPage: React.FC = () => {
         const url = URL.createObjectURL(blob);
         setRecordedBlob(blob);
         setRecordedUrl(url);
-        toast.success(`Recording ready (${(blob.size / (1024 * 1024)).toFixed(1)} MB) — Upload or download below!`);
+        toast.success(`Recording ready (${(blob.size / (1024 * 1024)).toFixed(1)} MB) — Scroll down to Upload/Download!`);
+        setTimeout(() => vaultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200);
       };
 
       recorder.start(1000);
@@ -308,7 +317,8 @@ const AdminLiveStudioPage: React.FC = () => {
         if (recordedUrl) URL.revokeObjectURL(recordedUrl);
         setRecordedBlob(blob);
         setRecordedUrl(URL.createObjectURL(blob));
-        toast.success(`Recording saved (${(blob.size / (1024 * 1024)).toFixed(1)} MB)! Scroll down to Upload/Download for Google Drive.`);
+        toast.success(`Recording saved (${(blob.size / (1024 * 1024)).toFixed(1)} MB)! Ready to Upload/Download for Google Drive.`);
+        setTimeout(() => vaultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 200);
       };
       recorder.start(1000);
       recorderRef.current = recorder;
@@ -435,6 +445,7 @@ const AdminLiveStudioPage: React.FC = () => {
       const { data } = await api.post('/api/admin/classes', {
         title: newTitle.trim(),
         subject_name: newSubject,
+        batch_id: newBatchId || undefined,
         batch_name: newBatch,
         platform: studioMode === 'youtube' ? 'youtube' : 'jitsi',
         meeting_url: studioMode === 'youtube' ? youtubeInput.trim() : '',
@@ -708,30 +719,10 @@ const AdminLiveStudioPage: React.FC = () => {
                       allowFullScreen
                       style={{ width: '100%', height: '100%', border: 'none' }}
                     />
-                  ) : sideTab === 'hands' ? (
-              <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <p style={{ fontSize: 12, fontWeight: 800, color: '#F59E0B' }}>✋ Raised Hands Queue ({raisedHands.length})</p>
-                {raisedHands.length === 0 ? (
-                  <p style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', marginTop: 40 }}>
-                    No student has raised a hand right now.
-                  </p>
-                ) : raisedHands.map(h => (
-                  <div key={h.user_id} style={{ padding: 12, borderRadius: 12, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div>
-                      <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{h.user_name}</p>
-                      {h.note && <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{h.note}</p>}
-                      <p style={{ fontSize: 10, color: 'var(--text-faint)' }}>{new Date(h.raised_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</p>
-                    </div>
-                    <button onClick={() => dismissHand(h.user_id)} className="btn-secondary" style={{ padding: '5px 10px', fontSize: 11, color: '#10B981' }}>
-                      Done ✓
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
+                  ) : (
                     <div style={{ textAlign: 'center', padding: 32, color: '#94A3B8' }}>
                       <Radio size={36} color="#EF4444" style={{ margin: '0 auto 12px' }} />
-                      <p style={{ color: 'white', fontWeight: 700, marginBottom: 8 }}>Paste YouTube Live URL below to preview & stream</p>
+                      <p style={{ color: 'white', fontWeight: 700, marginBottom: 8 }}>Paste YouTube Live URL below to preview &amp; stream</p>
                       <input
                         type="url"
                         value={youtubeInput}
@@ -772,33 +763,13 @@ const AdminLiveStudioPage: React.FC = () => {
                       <button onClick={startRecording} className="btn-primary" style={{ background: '#EF4444', padding: '9px 18px', fontSize: 13 }}>
                         ● Start Recording
                       </button>
-                    ) : sideTab === 'hands' ? (
-              <div style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <p style={{ fontSize: 12, fontWeight: 800, color: '#F59E0B' }}>✋ Raised Hands Queue ({raisedHands.length})</p>
-                {raisedHands.length === 0 ? (
-                  <p style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', marginTop: 40 }}>
-                    No student has raised a hand right now.
-                  </p>
-                ) : raisedHands.map(h => (
-                  <div key={h.user_id} style={{ padding: 12, borderRadius: 12, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <div>
-                      <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{h.user_name}</p>
-                      {h.note && <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>{h.note}</p>}
-                      <p style={{ fontSize: 10, color: 'var(--text-faint)' }}>{new Date(h.raised_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</p>
-                    </div>
-                    <button onClick={() => dismissHand(h.user_id)} className="btn-secondary" style={{ padding: '5px 10px', fontSize: 11, color: '#10B981' }}>
-                      Done ✓
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
+                    ) : (
                       <>
                         <button onClick={togglePauseRecording} className="btn-secondary" style={{ padding: '9px 14px', fontSize: 13 }}>
                           {isPaused ? <><Play size={14} /> Resume</> : <><Pause size={14} /> Pause</>}
                         </button>
                         <button onClick={stopRecording} className="btn-primary" style={{ background: '#334155', padding: '9px 16px', fontSize: 13 }}>
-                          <Square size={14} /> Stop & Save
+                          <Square size={14} /> Stop &amp; Save
                         </button>
                       </>
                     )}
@@ -808,7 +779,21 @@ const AdminLiveStudioPage: React.FC = () => {
             </div>
 
             {/* Recorded Video Preview + Google Drive Upload Vault */}
-            <div className="card" style={{ padding: 20, border: '1px solid rgba(16,185,129,0.35)' }}>
+            <div ref={vaultRef} className="card" style={{ padding: 20, border: '1px solid rgba(16,185,129,0.35)' }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+                  setRecordedBlob(f);
+                  setRecordedUrl(URL.createObjectURL(f));
+                  toast.success(`Selected "${f.name}" (${(f.size / (1024 * 1024)).toFixed(1)} MB) — Click Upload to Drive or Download!`);
+                }}
+              />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <div style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(16,185,129,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -821,15 +806,25 @@ const AdminLiveStudioPage: React.FC = () => {
                     </p>
                   </div>
                 </div>
-                <a
-                  href={driveConfig.folder_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-secondary"
-                  style={{ padding: '7px 12px', fontSize: 12, color: '#10B981', borderColor: 'rgba(16,185,129,0.35)' }}
-                >
-                  Open Drive Folder <ExternalLink size={13} />
-                </a>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="btn-secondary"
+                    style={{ padding: '7px 12px', fontSize: 12 }}
+                  >
+                    <UploadCloud size={13} /> Choose Video File
+                  </button>
+                  <a
+                    href={driveConfig.folder_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary"
+                    style={{ padding: '7px 12px', fontSize: 12, color: '#10B981', borderColor: 'rgba(16,185,129,0.35)' }}
+                  >
+                    Open Drive Folder <ExternalLink size={13} />
+                  </a>
+                </div>
               </div>
 
               {recordedUrl && (
@@ -888,7 +883,22 @@ const AdminLiveStudioPage: React.FC = () => {
                   <option value="Biology">Biology</option>
                   <option value="Science">Science</option>
                 </select>
-                <input type="text" value={newBatch} onChange={e => setNewBatch(e.target.value)} placeholder="Batch Name" className="input-field" style={{ fontSize: 13, padding: '10px 12px' }} />
+                <select
+                  value={newBatchId}
+                  onChange={e => {
+                    const id = e.target.value;
+                    setNewBatchId(id);
+                    const found = batches.find(b => b.id === id);
+                    setNewBatch(found ? found.title : 'Free Open Class');
+                  }}
+                  className="input-field"
+                  style={{ fontSize: 13, padding: '10px 12px' }}
+                >
+                  <option value="">Free Open Class (All Students)</option>
+                  {batches.map(b => (
+                    <option key={b.id} value={b.id}>{b.title}</option>
+                  ))}
+                </select>
                 <button type="submit" className="btn-primary" style={{ justifyContent: 'center', background: '#EF4444', fontSize: 13, padding: '10px 16px' }}>
                   <Radio size={15} /> Create & Go Live
                 </button>

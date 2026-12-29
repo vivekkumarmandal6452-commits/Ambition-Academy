@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Edit2, Trash2, X, BookOpen, Search } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, BookOpen, Radio } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { adminService } from '../../services';
 import { Batch, Category } from '../../types';
 import { TableSkeleton, EmptyState, Badge, Spinner } from '../../components/ui';
@@ -28,7 +29,7 @@ const AdminBatchesPage: React.FC = () => {
     is_featured: boolean;
   }>({
     title: '', slug: '', description: '', target_exam: '', level: 'beginner',
-    language: 'Hindi + English', price: 0, original_price: 0, status: 'draft',
+    language: 'Hindi + English', price: 0, original_price: 0, status: 'active',
     category_id: '', is_featured: false,
   });
 
@@ -44,7 +45,7 @@ const AdminBatchesPage: React.FC = () => {
 
   const openCreate = () => {
     setEditBatch(null);
-    setForm({ title: '', slug: '', description: '', target_exam: '', level: 'beginner', language: 'Hindi + English', price: 0, original_price: 0, status: 'draft', category_id: '', is_featured: false });
+    setForm({ title: '', slug: '', description: '', target_exam: '', level: 'beginner', language: 'Hindi + English', price: 0, original_price: 0, status: 'active', category_id: '', is_featured: false });
     setShowForm(true);
   };
 
@@ -271,7 +272,14 @@ const AdminBatchesPage: React.FC = () => {
                       {batch.enrolled_count?.toLocaleString() || 0}
                     </td>
                     <td className="table-cell">
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <Link
+                          to={`/admin/classes?batchId=${encodeURIComponent(batch.id)}&batchName=${encodeURIComponent(batch.title)}`}
+                          style={{ padding: '6px 10px', borderRadius: 6, background: 'rgba(239,68,68,0.14)', color: '#EF4444', border: '1px solid rgba(239,68,68,0.3)', textDecoration: 'none', fontSize: 11, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                          title="Schedule live class for this batch"
+                        >
+                          <Radio size={12} /> + Live Class
+                        </Link>
                         <button onClick={() => openEdit(batch)} style={{ padding: '6px 10px', borderRadius: 6, background: 'rgba(124,58,237,0.1)', color: 'var(--primary-light)', border: 'none', cursor: 'pointer', fontSize: 12 }}>
                           <Edit2 size={13} />
                         </button>

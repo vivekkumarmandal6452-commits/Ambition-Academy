@@ -95,6 +95,7 @@ export const register = async (req: Request, res: Response) => {
 
     const passwordHash = await bcrypt.hash(String(password), 10);
     const userId = `stu_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const now = new Date().toISOString();
     const created = userStore.add({
       id: userId,
       email: cleanEmail,
@@ -102,6 +103,8 @@ export const register = async (req: Request, res: Response) => {
       passwordHash,
       role: assignedRole,
       is_active: true,
+      last_login_at: now,
+      login_count: 1,
     });
 
     const profile = sanitizeUser(created);
@@ -179,6 +182,15 @@ export const login = async (req: Request, res: Response) => {
           role: 'student',
         });
 
+        // Always sync logged-in student into local userStore so Admin Users & Recent Students show them immediately
+        userStore.recordLogin({
+          id: profile.id,
+          email: profile.email,
+          name: profile.name,
+          role: profile.role,
+          avatar_url: profile.avatar_url,
+        });
+
         const token = generateToken({ id: profile.id, email: profile.email, role: profile.role, name: profile.name });
         sendSuccess(res, { token, user: profile }, 'Login successful');
         return;
@@ -194,6 +206,13 @@ export const login = async (req: Request, res: Response) => {
       }
       const match = await bcrypt.compare(String(password), localUser.passwordHash);
       if (match) {
+        userStore.recordLogin({
+          id: localUser.id,
+          email: localUser.email,
+          name: localUser.name,
+          role: localUser.role,
+          avatar_url: localUser.avatar_url,
+        });
         const profile = sanitizeUser(localUser);
         const token = generateToken({ id: profile.id, email: profile.email, role: profile.role, name: profile.name });
         sendSuccess(res, { token, user: profile }, 'Login successful');

@@ -33,9 +33,16 @@ const StudentBatchPage: React.FC = () => {
       setBatch(batchData);
       if (batchData?.title) document.title = `${batchData.title} | Ambition Academy`;
 
-      // Load classes for this batch
-      const classRes = await classService.getAll({ batch_id: batchId } as any);
-      setClasses(classRes?.data || []);
+      // Load classes matching THIS batch (by batch_id OR batch_name OR Free Open Class)
+      const classRes = await classService.getAll();
+      const allCls: LiveClass[] = classRes?.data || [];
+      const matched = allCls.filter(c =>
+        c.batch_id === batchId ||
+        (batchData?.title && c.batch_name && c.batch_name.toLowerCase() === batchData.title.toLowerCase()) ||
+        c.batch_name === 'Free Open Class' ||
+        c.batch_name === 'All Batches'
+      );
+      setClasses(matched);
 
       // Load study notes from public student content endpoint (avoids 403)
       const notesRes = await api.get('/api/content/study-materials');

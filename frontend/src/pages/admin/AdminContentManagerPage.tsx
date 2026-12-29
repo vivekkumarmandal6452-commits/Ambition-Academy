@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Plus, Video, Zap, FileText, BookOpen, Trash2, X, ExternalLink,
   Calendar, Radio, HardDrive, Link2, Play,
@@ -16,7 +16,9 @@ interface Props {
 }
 
 const AdminContentManagerPage: React.FC<Props> = ({ defaultTab = 'classes' }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'classes' | 'lectures' | 'notes' | 'dpp'>(defaultTab);
+  const [batches, setBatches] = useState<{ id: string; title: string }[]>([]);
   const [classes, setClasses] = useState<any[]>([]);
   const [lectures, setLectures] = useState<any[]>([]);
   const [materials, setMaterials] = useState<any[]>([]);
@@ -37,7 +39,7 @@ const AdminContentManagerPage: React.FC<Props> = ({ defaultTab = 'classes' }) =>
   // Forms
   const [classForm, setClassForm] = useState({
     title: '', platform: 'jitsi', meeting_url: '', scheduled_at: '',
-    duration_minutes: 60, subject_name: 'Physics', batch_name: 'Free Open Class',
+    duration_minutes: 60, subject_name: 'Physics', batch_id: '', batch_name: 'Free Open Class',
     instructor_name: '', quality: '1080p',
   });
   const [lectureForm, setLectureForm] = useState({
@@ -58,8 +60,23 @@ const AdminContentManagerPage: React.FC<Props> = ({ defaultTab = 'classes' }) =>
 
   useEffect(() => {
     document.title = 'Content Manager | Ambition Academy Admin';
+    api.get('/api/admin/batches').then(({ data }) => setBatches(data?.data || [])).catch(() => {});
     fetchContent();
   }, [activeTab]);
+
+  // If Admin clicked "+ Live Class" on a specific batch card, auto-open modal pre-filled!
+  useEffect(() => {
+    const bId = searchParams.get('batchId');
+    const bName = searchParams.get('batchName');
+    if (bId || bName) {
+      setActiveTab('classes');
+      setClassForm(p => ({ ...p, batch_id: bId || '', batch_name: bName || 'Free Open Class' }));
+      setShowModal(true);
+      searchParams.delete('batchId');
+      searchParams.delete('batchName');
+      setSearchParams(searchParams, { replace: true });
+    }
+  }, [searchParams]);
 
   const fetchContent = async () => {
     setLoading(true);
@@ -459,7 +476,18 @@ const AdminContentManagerPage: React.FC<Props> = ({ defaultTab = 'classes' }) =>
                       </div>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                         <input type="text" value={classForm.subject_name} onChange={e => setClassForm(p => ({ ...p, subject_name: e.target.value }))} className="input-field" placeholder="Subject (e.g. Physics)" />
-                        <input type="text" value={classForm.batch_name} onChange={e => setClassForm(p => ({ ...p, batch_name: e.target.value }))} className="input-field" placeholder="Batch Name" />
+                        <select
+                          value={classForm.batch_id}
+                          onChange={e => {
+                            const id = e.target.value;
+                            const found = batches.find(b => b.id === id);
+                            setClassForm(p => ({ ...p, batch_id: id, batch_name: found ? found.title : 'Free Open Class' }));
+                          }}
+                          className="input-field"
+                        >
+                          <option value="">Free Open Class (All Students)</option>
+                          {batches.map(b => <option key={b.id} value={b.id}>{b.title}</option>)}
+                        </select>
                       </div>
                     </>
                   )}
